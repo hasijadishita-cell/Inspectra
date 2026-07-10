@@ -25,19 +25,20 @@ Build a full-stack responsive web application called Inspectra, an AI-assisted p
 - Sample inspection seeded per-user on signup
 - Responsive: desktop/tablet/mobile
 
-## What's been implemented — 2026-02-10
+## What's been implemented — 2026-02-10 (updated)
 - ✅ JWT auth (register / login / me / logout) with bcrypt
 - ✅ Per-user sample inspection auto-seed on signup
 - ✅ Inspections CRUD + stats aggregation
 - ✅ Room management (add via suggestions or custom, condition, notes)
 - ✅ Photo upload to Emergent Object Storage with MIME/size validation, per-photo captions, remove, cross-user access = 404
-- ✅ Mock AI analyse (2–4 findings per call, disclaimer)
+- ✅ Real Gemini 3 Flash (gemini-3-flash-preview) vision at /api/ai/analyze — returns findings + suggested_condition + summary; frontend surfaces an "Apply" toast to accept the condition
+- ✅ Inspector AI Assistant chat (SSE streaming) at /api/ai/chat/* with per-user session/message persistence; optional per-inspection context grounding
 - ✅ Editable/confirmable/removable findings (manual auto-confirmed; AI unconfirmed by default)
 - ✅ Report preview page (only confirmed findings surface)
 - ✅ Server-side PDF export via reportlab with embedded photos
-- ✅ Dashboard, Inspections table (search + status filter + delete w/ confirmation), Reports, Settings pages
-- ✅ Sidebar layout + mobile bottom nav
-- ✅ 17/17 backend tests passing (see `/app/test_reports/iteration_1.json`)
+- ✅ Dashboard, Inspections table, Reports, Settings, AI Assistant pages
+- ✅ Sidebar layout + mobile bottom nav (6 items)
+- ✅ 17/17 + 9/9 backend tests passing (iteration_1 & iteration_2)
 
 ## Prioritized backlog
 

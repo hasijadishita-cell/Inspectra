@@ -1,0 +1,27 @@
+{
+  "summary": "Retested Google-only user password-login fix. All 7 tests in test_google_auth.py pass, including TestGoogleOnlyUserCannotPasswordLogin (returns 401 not 500 for password_hash=None). Spot-check regression on backend_test.py (auth register/login, /me, inspection CRUD) all pass when run serially. Seeded google-only user is cleaned up in the test's finally block.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/ai/analyze (or similar)", "issue": "TestAI.test_ai_returns_2_to_4_findings returns 400 instead of 200 — pre-existing, unrelated to auth fix. Likely Gemini/emergentintegrations config or payload validation."},
+      {"endpoint": "N/A (test infra)", "issue": "backend_test.py uses module-level `pytest.insp_id` shared state which breaks under pytest-xdist parallel workers (loadscope). Tests pass serially. Recommend using a session fixture instead of module attr."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_google_auth.py", "/app/test_reports/pytest/pytest_google_auth.xml"],
+  "action_items": [
+    "(Optional) Investigate TestAI 400 response — pre-existing, not caused by this fix.",
+    "(Optional) Refactor backend_test.py to use session-scoped fixture for insp_id instead of `pytest.insp_id` to be xdist-safe."
+  ],
+  "critical_code_review_comments": [
+    "Auth fix `if not user or not user.get('password_hash') or not verify_password(...)` is correct — short-circuits before bcrypt is called with None."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% on target auth tests (7/7); 16/17 on full backend_test.py serial run", "frontend": "not tested (not requested)"},
+  "test_credentials": "testuser@example.com / password123",
+  "seed_data_creation": "Google-only user seeded and cleaned up within test (finally block).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Auth fix verified. Pre-existing AI test failure (400) and xdist-shared-state issue in backend_test.py are unrelated to this fix and were present in iteration_4.",
+  "rca of the issue": "Original bug: /api/auth/login called verify_password(password, user['password_hash']) with password_hash=None for google-only users; bcrypt raised → 500. Fix: guard `not user.get('password_hash')` before verify_password, return generic 401. Verified with seeded google-only user."
+}

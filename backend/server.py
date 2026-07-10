@@ -221,8 +221,8 @@ async def login(payload: LoginInput, response: Response):
     email = (payload.email or "").strip().lower()
     password = (payload.password or "").strip()
     user = await db.users.find_one({"email": email})
-    if not user or not verify_password(password, user["password_hash"]):
-        logger.info(f"Login failed for email={email!r} (user_found={bool(user)})")
+    if not user or not user.get("password_hash") or not verify_password(password, user["password_hash"]):
+        logger.info(f"Login failed for email={email!r} (user_found={bool(user)}, has_password={bool(user and user.get('password_hash'))})")
         raise HTTPException(status_code=401, detail="Invalid email or password")
     token = create_access_token(user["id"], email)
     set_auth_cookie(response, token)

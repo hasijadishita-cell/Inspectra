@@ -38,6 +38,7 @@ Build a full-stack responsive web application called Inspectra, an AI-assisted p
 - ✅ Server-side PDF export via reportlab with embedded photos
 - ✅ Dashboard, Inspections table, Reports, Settings, AI Assistant pages
 - ✅ Sidebar layout + mobile bottom nav (6 items)
+- ✅ Public landing/marketing page at `/` (hero, features, split showcase, how-it-works, testimonial, pricing, final CTA); authenticated users auto-redirect to `/app`
 - ✅ 17/17 + 9/9 backend tests passing (iteration_1 & iteration_2)
 
 ## Prioritized backlog

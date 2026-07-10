@@ -20,8 +20,14 @@ export function AuthProvider({ children }) {
     let alive = true;
 
     // Initial session
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
       if (!alive) return;
+      if (error) {
+        setSession(null);
+        setUser(false);
+        setLoading(false);
+        return;
+      }
       setSession(data.session || null);
       if (!data.session) {
         setUser(false);
@@ -109,7 +115,8 @@ export function AuthProvider({ children }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
     setSession(null);
     setUser(false);
   };

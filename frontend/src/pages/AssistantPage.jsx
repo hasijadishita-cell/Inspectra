@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, formatApiError, API, getToken } from "@/lib/api";
+import { api, formatApiError, API, getAccessToken } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -103,11 +103,13 @@ export default function AssistantPage() {
     try {
       const controller = new AbortController();
       abortRef.current = controller;
+      const accessToken = await getAccessToken();
+      if (!accessToken) throw new Error("Your session has expired. Please sign in again.");
       const resp = await fetch(`${API}/ai/chat/send`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${getToken()}`,
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({
           session_id: activeId,

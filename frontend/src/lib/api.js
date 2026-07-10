@@ -10,11 +10,16 @@ export const api = axios.create({
 
 // Inject Supabase access token into every request
 api.interceptors.request.use(async (cfg) => {
-  const { data } = await supabase.auth.getSession();
-  const token = data?.session?.access_token;
+  const token = await getAccessToken();
   if (token) cfg.headers.Authorization = `Bearer ${token}`;
   return cfg;
 });
+
+export async function getAccessToken() {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  return data?.session?.access_token || "";
+}
 
 export function formatApiError(err) {
   const detail = err?.response?.data?.detail;
@@ -29,25 +34,12 @@ export function formatApiError(err) {
   return String(detail);
 }
 
-// For <img src> / <a href download> — token via query param since headers cannot be attached.
-// Reads the session synchronously from the Supabase storage (may be stale if refresh needed).
-export function tokenFromStorageSync() {
-  try {
-    const raw = window.localStorage.getItem("inspectra_supabase_auth");
-    if (!raw) return "";
-    const parsed = JSON.parse(raw);
-    return parsed?.access_token || parsed?.currentSession?.access_token || "";
-  } catch (_) {
-    return "";
-  }
+// For <img src> / <a href download> — browsers cannot attach the Axios header,
+// so callers pass the current Supabase session token explicitly.
+export function photoUrl(photoId, accessToken) {
+  return `${API}/photos/${photoId}?auth=${encodeURIComponent(accessToken || "")}`;
 }
 
-export function photoUrl(photoId) {
-  const t = tokenFromStorageSync();
-  return `${API}/photos/${photoId}?auth=${encodeURIComponent(t)}`;
-}
-
-export function reportPdfUrl(inspectionId) {
-  const t = tokenFromStorageSync();
-  return `${API}/inspections/${inspectionId}/report.pdf?auth=${encodeURIComponent(t)}`;
+export function reportPdfUrl(inspectionId, accessToken) {
+  return `${API}/inspections/${inspectionId}/report.pdf?auth=${encodeURIComponent(accessToken || "")}`;
 }

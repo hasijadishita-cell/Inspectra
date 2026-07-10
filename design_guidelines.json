@@ -1,0 +1,152 @@
+{
+  "theme": "light",
+  "typography": {
+    "fonts": {
+      "headings": "Outfit, sans-serif",
+      "body": "Manrope, sans-serif",
+      "mono": "JetBrains Mono, monospace"
+    },
+    "scale": {
+      "h1": "text-4xl tracking-tight font-semibold md:text-5xl",
+      "h2": "text-2xl tracking-tight font-medium md:text-3xl",
+      "h3": "text-xl font-medium",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm",
+      "label": "text-xs uppercase tracking-[0.2em] font-bold"
+    },
+    "rules": [
+      "NEVER use Inter, Roboto, or Open Sans.",
+      "Headings must have tight letter spacing (tracking-tight).",
+      "Avoid default 'bold' for headers; prioritize font-medium or font-semibold for a refined SaaS look.",
+      "Labels and overlines must be uppercase with wide tracking."
+    ]
+  },
+  "colors": {
+    "background": "#F8FAFC", 
+    "surface": "#FFFFFF",
+    "text": {
+      "primary": "#0F172A", 
+      "secondary": "#64748B",
+      "disabled": "#94A3B8"
+    },
+    "accents": {
+      "primary": "#0284C7", 
+      "secondary": "#0F766E", 
+      "hover": "#0369A1"
+    },
+    "status": {
+      "good": { "bg": "#ECFDF5", "text": "#065F46", "border": "#A7F3D0" },
+      "fair": { "bg": "#FEFCE8", "text": "#854D0E", "border": "#FEF08A" },
+      "poor": { "bg": "#FFF1F2", "text": "#BE123C", "border": "#FECDD3" },
+      "requires_attention": { "bg": "#FFF7ED", "text": "#C2410C", "border": "#FED7AA" }
+    },
+    "rules": [
+      "Do not use generic teal (#1B93A4). Use the specified Spruce (#0F766E) or Ocean Blue (#0284C7) to meet the user's request safely.",
+      "Never use pure black or pure gray. Always tint grays with slate/blue undertones.",
+      "Hover states must be explicitly defined and higher contrast."
+    ]
+  },
+  "visual_enhancers": {
+    "shadows": {
+      "card": "shadow-[0_4px_20px_-4px_rgba(15,23,42,0.05)]",
+      "floating": "shadow-[0_12px_32px_-8px_rgba(15,23,42,0.12)]",
+      "inner": "shadow-inner"
+    },
+    "borders": {
+      "radius": "rounded-lg",
+      "subtle": "border border-slate-200/60"
+    },
+    "surfaces": {
+      "dashboard_cards": "Flat background (#FFFFFF), subtle border, soft shadow. On hover, slight lift (-translate-y-0.5) and shadow-md.",
+      "sidebar": "Flat #FFFFFF or extremely light gray (#F1F5F9), 1px right border."
+    }
+  },
+  "grids_layouts": {
+    "dashboard": "High Density Grid (grid-cols-1 md:grid-cols-3 lg:grid-cols-4). Tight gaps (gap-6).",
+    "spacing_scale": "p-4, p-6, p-8. Use generous padding. Containers with borders MUST have p-6 or p-8 inside.",
+    "sidebar": "Collapsible left-sidebar (240px wide). Content area flex-1.",
+    "alignment": "Mobile-first. Left-align tables and forms. Center-align empty states."
+  },
+  "components": {
+    "cards": "Do not use default Shadcn heavy borders. Apply the custom shadow and border from visual_enhancers.",
+    "buttons": "Pill-shaped or rounded-lg. Primary buttons use #0284C7. Soft transition on hover.",
+    "inputs": "Shadcn UI forms. Clean, 1px border. Focus ring must use primary accent with ring-2 ring-offset-1.",
+    "table": "Left-aligned columns, ample padding (py-4 px-4). Subtle bottom border per row. Hover state on rows.",
+    "status_badge": "Rounded-full px-3 py-1 text-xs font-semibold border. Use colors defined in colors.status.",
+    "sidebar_nav": "Active state should have a soft background (e.g., bg-slate-100) and primary text color. Inactive is secondary text color."
+  },
+  "motion": {
+    "hover": "transition-all duration-200 ease-in-out",
+    "lists": "Staggered fade-in/slide-up using framer-motion (y: 10, opacity: 0 -> y: 0, opacity: 1).",
+    "rules": [
+      "Do NOT use 'transition-all' universally. Target specific properties if not using Tailwind utilities.",
+      "Respect prefers-reduced-motion."
+    ]
+  },
+  "accessibility": {
+    "contrast": "Ensure all text passes WCAG AA / APCA guidelines.",
+    "focus": "All interactive elements must have a visible focus-visible ring.",
+    "testing": "Add data-testid attributes to all interactive elements."
+  },
+  "media": {
+    "rules": [
+      "Images MUST NOT exceed 80vh on mobile.",
+      "Never use placeholder image services."
+    ],
+    "image_urls": {
+      "living_room_1": {
+        "url": "https://images.unsplash.com/photo-1705321963943-de94bb3f0dd3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHwzfHxtb2Rlcm4lMjBsaXZpbmclMjByb29tJTIwaW50ZXJpb3J8ZW58MHx8fHwxNzgzNTkxOTkzfDA&ixlib=rb-4.1.0&q=85",
+        "description": "Modern living room, used for mock AI condition analysis."
+      },
+      "living_room_2": {
+        "url": "https://images.unsplash.com/photo-1724582586529-62622e50c0b3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHwyfHxtb2Rlcm4lMjBsaXZpbmclMjByb29tJTIwaW50ZXJpb3J8ZW58MHx8fHwxNzgzNTkxOTkzfDA&ixlib=rb-4.1.0&q=85",
+        "description": "Another living room view for condition reports."
+      },
+      "exterior_1": {
+        "url": "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2OTF8MHwxfHNlYXJjaHwzfHxtb2Rlcm4lMjBob3VzZSUyMGV4dGVyaW9yfGVufDB8fHx8MTc4MzU5MTMxNnww&ixlib=rb-4.1.0&q=85",
+        "description": "Modern house exterior, used for property thumbnail on dashboard."
+      },
+      "exterior_2": {
+        "url": "https://images.pexels.com/photos/7031581/pexels-photo-7031581.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Secondary property exterior thumbnail."
+      },
+      "avatar_1": {
+        "url": "https://images.pexels.com/photos/12311572/pexels-photo-12311572.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Inspector professional avatar for the header/sidebar profile."
+      }
+    }
+  },
+  "instructions_to_main_agent": {
+    "dependencies_to_install": [
+      "lucide-react",
+      "framer-motion",
+      "sonner",
+      "recharts",
+      "date-fns"
+    ],
+    "file_structure": "Ensure Shadcn components are placed in /app/frontend/src/components/ui/. Add global css in index.css overriding default Vercel styles.",
+    "flow": [
+      "1. Build Layout (Sidebar + Header).",
+      "2. Build Auth UI (Sign in/up).",
+      "3. Build Dashboard (Stats, List).",
+      "4. Build New Inspection Multi-step Wizard.",
+      "5. Build Room/Photo mock AI analysis."
+    ]
+  },
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "DO NOT output generic 'AI slop'. Give the app a distinctive, premium feel.",
+    "NEVER use Inter, Roboto, or Open Sans. Use Outfit and Manrope via Google Fonts import.",
+    "NEVER use generic centered layouts. Opt for asymmetrical or structured bento grids.",
+    "DO NOT use completely transparent backgrounds for overlays or headers. Always use solid or glassmorphism (backdrop-blur-xl bg-white/70).",
+    "Every interactive element MUST have data-testid attributes.",
+    "Do NOT add .App { text-align: center; } in App.css.",
+    "Use 2-3x more spacing than feels comfortable. Empty space is luxurious."
+  ],
+  "mock_data_spec": {
+    "ai_findings": [
+      "Minor scuff marks detected on the baseboard.",
+      "Water stain visible on the ceiling near the vent.",
+      "Window seal appears degraded."
+    ]
+  }
+}

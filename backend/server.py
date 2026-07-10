@@ -191,7 +191,13 @@ def set_auth_cookie(response: Response, token: str):
 
 @api_router.post("/auth/register")
 async def register(payload: RegisterInput, response: Response):
-    email = payload.email.lower()
+    email = (payload.email or "").strip().lower()
+    password = (payload.password or "").strip()
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    name = (payload.name or "").strip()
+    if not email or not name:
+        raise HTTPException(status_code=400, detail="Email and name are required")
     existing = await db.users.find_one({"email": email})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -199,22 +205,24 @@ async def register(payload: RegisterInput, response: Response):
     user_doc = {
         "id": user_id,
         "email": email,
-        "name": payload.name,
-        "password_hash": hash_password(payload.password),
+        "name": name,
+        "password_hash": hash_password(password),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.users.insert_one(user_doc)
     # Seed one sample inspection for the new user
-    await seed_sample_inspection(user_id, payload.name)
+    await seed_sample_inspection(user_id, name)
     token = create_access_token(user_id, email)
     set_auth_cookie(response, token)
-    return {"id": user_id, "email": email, "name": payload.name, "token": token}
+    return {"id": user_id, "email": email, "name": name, "token": token}
 
 @api_router.post("/auth/login")
 async def login(payload: LoginInput, response: Response):
-    email = payload.email.lower()
+    email = (payload.email or "").strip().lower()
+    password = (payload.password or "").strip()
     user = await db.users.find_one({"email": email})
-    if not user or not verify_password(payload.password, user["password_hash"]):
+    if not user or not verify_password(password, user["password_hash"]):
+        logger.info(f"Login failed for email={email!r} (user_found={bool(user)})")
         raise HTTPException(status_code=401, detail="Invalid email or password")
     token = create_access_token(user["id"], email)
     set_auth_cookie(response, token)

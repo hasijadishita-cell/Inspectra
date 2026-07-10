@@ -1,0 +1,35 @@
+{
+  "summary": "Auth bug fix regression: register->login flow verified end-to-end. 9/9 backend pytest cases pass, plus UI Playwright flow (register -> auto-login -> logout via localStorage.clear -> login with same creds -> reach /app) succeeds. Whitespace trimming (leading/trailing) on email + password on both /auth/register and /auth/login works; interior spaces in password are preserved; email is normalized (trim+lowercase). Duplicate register properly rejected, /auth/me works with Bearer token, unique index on users.email enforced.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/auth/register", "issue": "Whitespace-only short passwords (e.g. '   ') return 422 (Pydantic min_length=6 on raw) instead of the intended 400 'Password must be at least 6 characters'. Post-trim validation returns 400 only when the raw string is >=6 chars. Consider using Pydantic validator that trims before length check, or drop min_length=6 from the model and rely on the endpoint's post-trim check for a consistent 400 response."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_auth_bug.py",
+    "/app/test_reports/pytest/pytest_auth_bug.xml"
+  ],
+  "action_items": [
+    "(Optional / minor) Normalize password validation error to 400 for all invalid cases (currently 422 for short raw passwords, 400 for trim-to-empty). Purely cosmetic — auth bug itself is fully fixed."
+  ],
+  "critical_code_review_comments": [
+    "server.py is ~866 lines — approaching split threshold (>700). Consider extracting auth, inspections, photos, ai_chat, pdf into modules for maintainability.",
+    "Password field on RegisterInput uses Pydantic min_length=6 on raw input, but endpoint also trims and re-checks. This dual-validation causes inconsistent error codes (422 vs 400). Pick one strategy."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_auth_bug.py (new)"
+  ],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% (register+login UI flow)"},
+  "test_credentials": "testuser@example.com / password123 (verified still works). New test users use TEST_ prefixed random emails.",
+  "seed_data_creation": "Each register creates a sample inspection for the user (per existing seed_sample_inspection). Test users created with random emails — no cleanup performed, but count is small.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Auth bug fix confirmed working. Whitespace/case normalization on both /auth/register and /auth/login is correct. Only minor open item is HTTP status code consistency (422 vs 400) for invalid passwords — non-blocking.",
+  "rca of the issue": "Original bug: registration hashed raw password (potentially with trailing whitespace from autofill/paste), while login used raw typed password. bcrypt hash mismatch -> 401. Fix strips leading/trailing whitespace from both email and password on both endpoints and lowercases email. Client-side (AuthContext) also normalizes. Verified: MyPass2026 with/without trailing spaces now interoperates; interior spaces preserved; case-insensitive email login works. Regression: original testuser@example.com / password123 still logs in successfully."
+}

@@ -27,14 +27,19 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = async (email, password) => {
-    const { data } = await api.post("/auth/login", { email, password });
+    const cleanEmail = (email || "").trim().toLowerCase();
+    const cleanPassword = (password || "").trim();
+    const { data } = await api.post("/auth/login", { email: cleanEmail, password: cleanPassword });
     setToken(data.token);
     setUser({ id: data.id, email: data.email, name: data.name });
     return data;
   };
 
   const register = async (name, email, password) => {
-    const { data } = await api.post("/auth/register", { name, email, password });
+    const cleanEmail = (email || "").trim().toLowerCase();
+    const cleanPassword = (password || "").trim();
+    const cleanName = (name || "").trim();
+    const { data } = await api.post("/auth/register", { name: cleanName, email: cleanEmail, password: cleanPassword });
     setToken(data.token);
     setUser({ id: data.id, email: data.email, name: data.name });
     return data;

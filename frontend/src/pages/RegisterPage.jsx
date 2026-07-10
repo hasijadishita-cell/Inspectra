@@ -21,7 +21,8 @@ export default function RegisterPage() {
 
   const onSubmit = async (e) => {
     e.preventDefault();
-    if (password.length < 6) {
+    const trimmed = (password || "").trim();
+    if (trimmed.length < 6) {
       toast.error("Password must be at least 6 characters");
       return;
     }
@@ -86,7 +87,7 @@ export default function RegisterPage() {
             </div>
             <div>
               <Label htmlFor="password">Password</Label>
-              <Input id="password" data-testid="register-password" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1" />
+              <Input id="password" data-testid="register-password" type="password" autoComplete="new-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1" />
               <p className="text-xs text-slate-500 mt-1">Minimum 6 characters.</p>
             </div>
             <Button data-testid="register-submit" type="submit" disabled={busy} className="w-full h-11 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-medium">

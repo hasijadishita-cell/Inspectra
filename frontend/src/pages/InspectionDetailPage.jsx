@@ -236,6 +236,7 @@ export default function InspectionDetailPage() {
           <RoomCard
             key={room.id}
             room={room}
+            accessToken={session?.access_token}
             onPatch={(patch) => patchRoom(room.id, patch)}
             onRemove={() => removeRoom(room.id)}
           />
@@ -282,7 +283,7 @@ export default function InspectionDetailPage() {
   );
 }
 
-function RoomCard({ room, onPatch, onRemove }) {
+function RoomCard({ room, accessToken, onPatch, onRemove }) {
   const fileRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -431,7 +432,7 @@ function RoomCard({ room, onPatch, onRemove }) {
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {(room.photos || []).map((p) => (
               <div key={p.id} className="relative group rounded-lg overflow-hidden border border-slate-200 bg-slate-50" data-testid={`photo-${p.id}`}>
-                <img src={photoUrl(p.id, session?.access_token)} alt={p.caption || room.name} className="w-full h-28 object-cover" />
+                <img src={photoUrl(p.id, accessToken)} alt={p.caption || room.name} className="w-full h-28 object-cover" />
                 <button
                   onClick={() => removePhoto(p.id)}
                   className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-white/90 grid place-items-center text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity"

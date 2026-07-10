@@ -26,8 +26,9 @@ Build a full-stack responsive web application called Inspectra, an AI-assisted p
 - Responsive: desktop/tablet/mobile
 
 ## What's been implemented — 2026-02-10 (updated)
-- ✅ JWT auth (register / login / me / logout) with bcrypt
-- ✅ Per-user sample inspection auto-seed on signup
+- ✅ JWT auth (register / login / me / logout) with bcrypt + whitespace-tolerant normalization
+- ✅ **Sign in with Google** via Emergent-managed OAuth — hash-based `/app#session_id=` callback, `/api/auth/google/session` exchanges to our JWT, auto-links by email, seeds sample inspection on first sign-in
+- ✅ Per-user sample inspection auto-seed on signup (email or Google)
 - ✅ Inspections CRUD + stats aggregation
 - ✅ Room management (add via suggestions or custom, condition, notes)
 - ✅ Photo upload to Emergent Object Storage with MIME/size validation, per-photo captions, remove, cross-user access = 404

@@ -136,7 +136,7 @@ async def get_current_user(request: Request) -> dict:
 # --------------------------
 class RegisterInput(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=6)
+    password: str
     name: str = Field(min_length=1)
 
 class LoginInput(BaseModel):

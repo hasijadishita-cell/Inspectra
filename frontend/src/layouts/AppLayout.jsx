@@ -22,11 +22,11 @@ const links = [
 ];
 
 export default function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, signOut } = useAuth();
   const navigate = useNavigate();
 
   const onLogout = async () => {
-    await logout();
+    await signOut();
     navigate("/login");
   };
 

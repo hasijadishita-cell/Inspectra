@@ -1,48 +1,61 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, setToken, formatApiError } from "@/lib/api";
-import { useAuth } from "@/context/AuthContext";
-import { toast } from "sonner";
+import { supabase } from "@/lib/supabase";
 import { Building2 } from "lucide-react";
+import { toast } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 
-// REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS,
-// THIS BREAKS THE AUTH. The AuthCallback simply exchanges the session_id present
-// in the URL hash for our own JWT, then navigates to /app.
-
+/**
+ * Handles the OAuth / email-signup callback. Supabase's `detectSessionInUrl`
+ * auto-processes the tokens in the URL fragment; we just wait for the session
+ * to appear and then redirect into the app (or the reset page for recovery).
+ */
 export default function AuthCallback() {
   const navigate = useNavigate();
-  const { refreshUser } = useAuth();
-  const processed = useRef(false);
 
   useEffect(() => {
-    if (processed.current) return;
-    processed.current = true;
+    let mounted = true;
 
-    const hash = window.location.hash || "";
-    const match = hash.match(/session_id=([^&]+)/);
-    const sessionId = match ? decodeURIComponent(match[1]) : null;
+    // If the URL contains a `type=recovery` marker, forward to /reset-password
+    const url = new URL(window.location.href);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const type = url.searchParams.get("type") || hash.get("type");
+    if (type === "recovery") {
+      navigate("/reset-password", { replace: true });
+      return;
+    }
 
-    (async () => {
-      if (!sessionId) {
-        toast.error("Missing Google session id");
-        navigate("/login", { replace: true });
-        return;
-      }
-      try {
-        const { data } = await api.post("/auth/google/session", { session_id: sessionId });
-        setToken(data.token);
-        await refreshUser({ id: data.id, email: data.email, name: data.name, picture: data.picture });
-        toast.success("Signed in with Google");
-        // Clean the URL hash and land on /app
-        window.history.replaceState(null, "", "/app");
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (session) {
+        toast.success("Signed in");
         navigate("/app", { replace: true });
-      } catch (err) {
-        toast.error(formatApiError(err));
-        navigate("/login", { replace: true });
       }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    });
+
+    // Also poll once — if the session is already there when we arrive
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted && data.session) {
+        navigate("/app", { replace: true });
+      }
+    });
+
+    const timeout = setTimeout(() => {
+      if (!mounted) return;
+      supabase.auth.getSession().then(({ data }) => {
+        if (!data.session && mounted) {
+          toast.error("Sign-in link is invalid or has expired");
+          navigate("/login", { replace: true });
+        }
+      });
+    }, 6000);
+
+    return () => {
+      mounted = false;
+      clearTimeout(timeout);
+      sub?.subscription?.unsubscribe?.();
+    };
+  }, [navigate]);
 
   return (
     <div className="min-h-screen grid place-items-center bg-[#F8FAFC]" data-testid="auth-callback">
@@ -52,6 +65,7 @@ export default function AuthCallback() {
         </div>
         <div className="text-slate-700 text-sm">Signing you in…</div>
       </div>
+      <Toaster position="top-right" richColors />
     </div>
   );
 }

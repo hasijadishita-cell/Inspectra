@@ -7,11 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { formatApiError } from "@/lib/api";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 
 export default function LoginPage() {
-  const { login, user } = useAuth();
+  const { signInWithPassword, user } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,11 +22,11 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      await login(email, password);
+      await signInWithPassword(email, password);
       toast.success("Welcome back!");
       navigate("/app");
     } catch (err) {
-      toast.error(formatApiError(err));
+      toast.error(err?.message || "Sign in failed");
     } finally {
       setBusy(false);
     }
@@ -35,7 +34,6 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-white">
-      {/* Left panel */}
       <div className="relative hidden lg:flex bg-slate-900 text-white overflow-hidden">
         <div className="absolute inset-0 bg-grain opacity-40" />
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
@@ -60,7 +58,6 @@ export default function LoginPage() {
         </div>
       </div>
 
-      {/* Right form */}
       <div className="flex items-center justify-center px-6 py-16">
         <div className="w-full max-w-sm">
           <div className="lg:hidden flex items-center gap-2 mb-8">
@@ -94,7 +91,12 @@ export default function LoginPage() {
               />
             </div>
             <div>
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                <Link to="/forgot-password" className="text-xs text-sky-600 hover:text-sky-700 font-medium" data-testid="link-forgot-password">
+                  Forgot password?
+                </Link>
+              </div>
               <Input
                 id="password"
                 data-testid="login-password"

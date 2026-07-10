@@ -7,8 +7,8 @@ import os
 import io
 import uuid
 import logging
-import bcrypt
 import jwt
+from jwt import PyJWKClient
 import requests
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Literal
@@ -43,11 +43,16 @@ logger = logging.getLogger(__name__)
 # --------------------------
 MONGO_URL = os.environ['MONGO_URL']
 DB_NAME = os.environ['DB_NAME']
-JWT_SECRET = os.environ['JWT_SECRET']
-JWT_ALGORITHM = "HS256"
 APP_NAME = os.environ.get('APP_NAME', 'inspectra')
 EMERGENT_KEY = os.environ.get('EMERGENT_LLM_KEY')
 STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
+
+SUPABASE_URL = os.environ['SUPABASE_URL'].rstrip("/")
+SUPABASE_JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
+SUPABASE_ISSUER = f"{SUPABASE_URL}/auth/v1"
+SUPABASE_AUDIENCE = "authenticated"
+
+_jwks_client = PyJWKClient(SUPABASE_JWKS_URL)
 
 client = AsyncIOMotorClient(MONGO_URL)
 db = client[DB_NAME]
@@ -91,63 +96,103 @@ def get_object(path: str) -> tuple:
     return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
 
 # --------------------------
-# Auth helpers
+# Auth: Supabase JWT verification
 # --------------------------
-def hash_password(pw: str) -> str:
-    return bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+def _decode_supabase_jwt(token: str) -> dict:
+    """Verify a Supabase JWT using JWKS (asymmetric ES256/RS256) with a fallback
+    to unverified header inspection for descriptive error messages. Verifies
+    issuer + audience claims."""
+    try:
+        signing_key = _jwks_client.get_signing_key_from_jwt(token)
+        alg = jwt.get_unverified_header(token).get("alg", "ES256")
+        payload = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=[alg],
+            audience=SUPABASE_AUDIENCE,
+            issuer=SUPABASE_ISSUER,
+            options={"require": ["exp", "sub"]},
+        )
+        return payload
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Session expired — please sign in again")
+    except jwt.InvalidTokenError as e:
+        logger.warning(f"Supabase JWT invalid: {e}")
+        raise HTTPException(status_code=401, detail="Invalid session token")
+    except Exception as e:
+        logger.error(f"JWT verify failed: {e}")
+        raise HTTPException(status_code=401, detail="Unable to verify session")
 
-def verify_password(pw: str, hashed: str) -> bool:
-    return bcrypt.checkpw(pw.encode("utf-8"), hashed.encode("utf-8"))
+async def _get_or_create_user(claims: dict) -> dict:
+    """Look up (or create + seed) the internal user record for a Supabase-authenticated
+    user. Existing users are linked by email; new users get a fresh sample inspection.
+    Returns the internal user dict."""
+    sub = claims["sub"]
+    email = (claims.get("email") or "").strip().lower()
+    meta = claims.get("user_metadata") or {}
+    app_meta = claims.get("app_metadata") or {}
+    name = (meta.get("full_name") or meta.get("name") or (email.split("@")[0] if email else "User")).strip()
+    picture = meta.get("avatar_url") or meta.get("picture") or None
+    provider = app_meta.get("provider") or "supabase"
 
-def create_access_token(user_id: str, email: str) -> str:
-    payload = {
-        "sub": user_id,
+    # 1) Match by supabase_user_id
+    user = await db.users.find_one({"supabase_user_id": sub})
+    if user:
+        return user
+
+    # 2) Legacy account linking by email
+    if email:
+        user = await db.users.find_one({"email": email})
+        if user:
+            await db.users.update_one(
+                {"id": user["id"]},
+                {"$set": {
+                    "supabase_user_id": sub,
+                    "picture": picture or user.get("picture"),
+                    "auth_provider": provider,
+                }},
+            )
+            user["supabase_user_id"] = sub
+            user["picture"] = picture or user.get("picture")
+            user["auth_provider"] = provider
+            return user
+
+    # 3) Brand-new Supabase user — create + seed
+    user_doc = {
+        "id": sub,               # use Supabase user id as our internal id going forward
+        "supabase_user_id": sub,
         "email": email,
-        "type": "access",
-        "exp": datetime.now(timezone.utc) + timedelta(days=7),
+        "name": name,
+        "picture": picture,
+        "auth_provider": provider,
+        "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    await db.users.insert_one(user_doc)
+    try:
+        await seed_sample_inspection(sub, name)
+    except Exception as e:
+        logger.warning(f"Sample seed failed for {sub}: {e}")
+    return user_doc
 
 async def get_current_user(request: Request) -> dict:
-    token = request.cookies.get("access_token")
-    if not token:
-        auth = request.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            token = auth[7:]
-    if not token:
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Not authenticated")
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        if payload.get("type") != "access":
-            raise HTTPException(status_code=401, detail="Invalid token type")
-        user = await db.users.find_one({"id": payload["sub"]})
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
-        user.pop("_id", None)
-        user.pop("password_hash", None)
-        return user
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
+    token = auth[7:].strip()
+    claims = _decode_supabase_jwt(token)
+    user = await _get_or_create_user(claims)
+    # Return a clean dict for downstream handlers
+    return {
+        "id": user["id"],
+        "email": user.get("email", ""),
+        "name": user.get("name", ""),
+        "picture": user.get("picture"),
+        "supabase_user_id": user.get("supabase_user_id"),
+    }
 
 # --------------------------
 # Models
 # --------------------------
-class RegisterInput(BaseModel):
-    email: EmailStr
-    password: str
-    name: str = Field(min_length=1)
-
-class LoginInput(BaseModel):
-    email: EmailStr
-    password: str
-
-class UserPublic(BaseModel):
-    id: str
-    email: str
-    name: str
-
 class RoomInput(BaseModel):
     name: str
     condition: Optional[Literal["Good", "Fair", "Poor", "Requires Attention"]] = None
@@ -176,131 +221,49 @@ class InspectionUpdate(BaseModel):
     rooms: Optional[List[RoomInput]] = None
 
 # --------------------------
-# Auth endpoints
+# Auth endpoints (Supabase-backed)
 # --------------------------
-def set_auth_cookie(response: Response, token: str):
-    response.set_cookie(
-        key="access_token",
-        value=token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=7 * 24 * 3600,
-        path="/",
-    )
-
-@api_router.post("/auth/register")
-async def register(payload: RegisterInput, response: Response):
-    email = (payload.email or "").strip().lower()
-    password = (payload.password or "").strip()
-    if len(password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
-    name = (payload.name or "").strip()
-    if not email or not name:
-        raise HTTPException(status_code=400, detail="Email and name are required")
-    existing = await db.users.find_one({"email": email})
-    if existing:
-        raise HTTPException(status_code=400, detail="Email already registered")
-    user_id = str(uuid.uuid4())
-    user_doc = {
-        "id": user_id,
-        "email": email,
-        "name": name,
-        "password_hash": hash_password(password),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    await db.users.insert_one(user_doc)
-    # Seed one sample inspection for the new user
-    await seed_sample_inspection(user_id, name)
-    token = create_access_token(user_id, email)
-    set_auth_cookie(response, token)
-    return {"id": user_id, "email": email, "name": name, "token": token}
-
-@api_router.post("/auth/login")
-async def login(payload: LoginInput, response: Response):
-    email = (payload.email or "").strip().lower()
-    password = (payload.password or "").strip()
-    user = await db.users.find_one({"email": email})
-    if not user or not user.get("password_hash") or not verify_password(password, user["password_hash"]):
-        logger.info(f"Login failed for email={email!r} (user_found={bool(user)}, has_password={bool(user and user.get('password_hash'))})")
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    token = create_access_token(user["id"], email)
-    set_auth_cookie(response, token)
-    return {"id": user["id"], "email": user["email"], "name": user["name"], "token": token}
-
-@api_router.post("/auth/logout")
-async def logout(response: Response):
-    response.delete_cookie("access_token", path="/")
-    return {"ok": True}
-
 @api_router.get("/auth/me")
 async def me(user: dict = Depends(get_current_user)):
-    return {"id": user["id"], "email": user["email"], "name": user["name"], "picture": user.get("picture")}
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "name": user["name"],
+        "picture": user.get("picture"),
+    }
 
-# --------------------------
-# Emergent Google Auth: exchange session_id → our JWT
-# --------------------------
-EMERGENT_SESSION_DATA_URL = "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data"
+@api_router.post("/auth/bootstrap")
+async def bootstrap(user: dict = Depends(get_current_user)):
+    """Called by the frontend after a Supabase login/signup to ensure the Mongo
+    user record exists and is linked to the Supabase user id. get_current_user
+    already performs the link/create; this endpoint just returns the result."""
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "name": user["name"],
+        "picture": user.get("picture"),
+        "supabase_user_id": user.get("supabase_user_id"),
+    }
 
-class GoogleSessionInput(BaseModel):
-    session_id: str
+# --- Deprecated legacy endpoints (kept as 410 Gone so old clients get a clear msg) ---
+_LEGACY_MSG = "This endpoint has been migrated to Supabase Auth. Use the frontend Supabase flows."
+
+@api_router.post("/auth/register")
+async def _deprecated_register():
+    raise HTTPException(status_code=410, detail=_LEGACY_MSG)
+
+@api_router.post("/auth/login")
+async def _deprecated_login():
+    raise HTTPException(status_code=410, detail=_LEGACY_MSG)
+
+@api_router.post("/auth/logout")
+async def _deprecated_logout():
+    # Client handles Supabase logout locally; always OK.
+    return {"ok": True}
 
 @api_router.post("/auth/google/session")
-async def google_session(payload: GoogleSessionInput, response: Response):
-    session_id = (payload.session_id or "").strip()
-    if not session_id:
-        raise HTTPException(status_code=400, detail="Missing session_id")
-    try:
-        r = requests.get(
-            EMERGENT_SESSION_DATA_URL,
-            headers={"X-Session-ID": session_id},
-            timeout=15,
-        )
-    except Exception as e:
-        logger.error(f"Emergent session-data request failed: {e}")
-        raise HTTPException(status_code=502, detail="Google auth service unavailable")
-    if r.status_code != 200:
-        logger.warning(f"Emergent session-data non-200: {r.status_code} body={r.text[:200]}")
-        raise HTTPException(status_code=401, detail="Invalid or expired Google session")
-    data = r.json() or {}
-    email = (data.get("email") or "").strip().lower()
-    name = (data.get("name") or "").strip() or (email.split("@")[0] if email else "User")
-    picture = data.get("picture") or None
-    if not email:
-        raise HTTPException(status_code=502, detail="Google account did not return an email")
-
-    existing = await db.users.find_one({"email": email})
-    if existing:
-        user_id = existing["id"]
-        # Update picture / provider metadata if not set
-        updates = {}
-        if picture and existing.get("picture") != picture:
-            updates["picture"] = picture
-        if not existing.get("auth_provider"):
-            updates["auth_provider"] = "google" if not existing.get("password_hash") else "password+google"
-        elif "google" not in existing.get("auth_provider", ""):
-            updates["auth_provider"] = existing["auth_provider"] + "+google"
-        if updates:
-            await db.users.update_one({"id": user_id}, {"$set": updates})
-        user_name = existing.get("name") or name
-    else:
-        user_id = str(uuid.uuid4())
-        await db.users.insert_one({
-            "id": user_id,
-            "email": email,
-            "name": name,
-            "picture": picture,
-            "password_hash": None,
-            "auth_provider": "google",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        })
-        # Seed one sample inspection for the new user (same as email/password register)
-        await seed_sample_inspection(user_id, name)
-        user_name = name
-
-    token = create_access_token(user_id, email)
-    set_auth_cookie(response, token)
-    return {"id": user_id, "email": email, "name": user_name, "picture": picture, "token": token}
+async def _deprecated_google_session():
+    raise HTTPException(status_code=410, detail=_LEGACY_MSG)
 
 # --------------------------
 # Inspections CRUD
@@ -400,24 +363,25 @@ async def upload_photo(file: UploadFile = File(...), user: dict = Depends(get_cu
     await db.photos.insert_one(doc)
     return {"id": photo_id, "url": f"/api/photos/{photo_id}", "content_type": content_type, "filename": file.filename}
 
-@api_router.get("/photos/{photo_id}")
-async def get_photo(photo_id: str, request: Request, auth: Optional[str] = Query(None)):
-    # Allow token via query param for <img src>
-    token = request.cookies.get("access_token")
-    if not token and auth:
-        token = auth
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
+async def _user_from_request_or_query(request: Request, auth: Optional[str] = None) -> dict:
+    """For endpoints served to <img src=""> or <a download>: accept the JWT via
+    the `?auth=<token>` query param when the Authorization header is missing."""
+    token = None
+    header = request.headers.get("Authorization", "")
+    if header.startswith("Bearer "):
+        token = header[7:].strip()
+    elif auth:
+        token = auth.strip()
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user_id = payload["sub"]
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    photo = await db.photos.find_one({"id": photo_id, "user_id": user_id, "is_deleted": False})
+    claims = _decode_supabase_jwt(token)
+    user = await _get_or_create_user(claims)
+    return {"id": user["id"]}
+
+@api_router.get("/photos/{photo_id}")
+async def get_photo(photo_id: str, request: Request, auth: Optional[str] = Query(None)):
+    user = await _user_from_request_or_query(request, auth)
+    photo = await db.photos.find_one({"id": photo_id, "user_id": user["id"], "is_deleted": False})
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
     data, ct = get_object(photo["storage_path"])
@@ -722,22 +686,8 @@ async def chat_send(payload: ChatSendInput, user: dict = Depends(get_current_use
 # --------------------------
 @api_router.get("/inspections/{inspection_id}/report.pdf")
 async def export_report_pdf(inspection_id: str, request: Request, auth: Optional[str] = Query(None)):
-    # Support token via query param since <a href download> can't send headers
-    token = request.cookies.get("access_token")
-    if not token and auth:
-        token = auth
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
-    if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user_id = payload["sub"]
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-
+    user = await _user_from_request_or_query(request, auth)
+    user_id = user["id"]
     insp = await db.inspections.find_one({"id": inspection_id, "user_id": user_id}, {"_id": 0})
     if not insp:
         raise HTTPException(status_code=404, detail="Inspection not found")
@@ -900,6 +850,7 @@ async def seed_sample_inspection(user_id: str, inspector_name: str):
 @app.on_event("startup")
 async def startup():
     await db.users.create_index("email", unique=True)
+    await db.users.create_index("supabase_user_id", sparse=True)
     await db.inspections.create_index([("user_id", 1), ("updated_at", -1)])
     await db.photos.create_index([("user_id", 1), ("id", 1)])
     await db.chat_sessions.create_index([("user_id", 1), ("updated_at", -1)])

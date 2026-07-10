@@ -1,22 +1,18 @@
 import axios from "axios";
+import { supabase } from "@/lib/supabase";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API = `${BACKEND_URL}/api`;
 
-const TOKEN_KEY = "inspectra_token";
-
-export const getToken = () => localStorage.getItem(TOKEN_KEY);
-export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
-
 export const api = axios.create({
   baseURL: API,
-  withCredentials: true,
 });
 
-api.interceptors.request.use((cfg) => {
-  const t = getToken();
-  if (t) cfg.headers.Authorization = `Bearer ${t}`;
+// Inject Supabase access token into every request
+api.interceptors.request.use(async (cfg) => {
+  const { data } = await supabase.auth.getSession();
+  const token = data?.session?.access_token;
+  if (token) cfg.headers.Authorization = `Bearer ${token}`;
   return cfg;
 });
 
@@ -33,12 +29,25 @@ export function formatApiError(err) {
   return String(detail);
 }
 
+// For <img src> / <a href download> — token via query param since headers cannot be attached.
+// Reads the session synchronously from the Supabase storage (may be stale if refresh needed).
+export function tokenFromStorageSync() {
+  try {
+    const raw = window.localStorage.getItem("inspectra_supabase_auth");
+    if (!raw) return "";
+    const parsed = JSON.parse(raw);
+    return parsed?.access_token || parsed?.currentSession?.access_token || "";
+  } catch (_) {
+    return "";
+  }
+}
+
 export function photoUrl(photoId) {
-  const t = getToken();
-  return `${API}/photos/${photoId}?auth=${encodeURIComponent(t || "")}`;
+  const t = tokenFromStorageSync();
+  return `${API}/photos/${photoId}?auth=${encodeURIComponent(t)}`;
 }
 
 export function reportPdfUrl(inspectionId) {
-  const t = getToken();
-  return `${API}/inspections/${inspectionId}/report.pdf?auth=${encodeURIComponent(t || "")}`;
+  const t = tokenFromStorageSync();
+  return `${API}/inspections/${inspectionId}/report.pdf?auth=${encodeURIComponent(t)}`;
 }

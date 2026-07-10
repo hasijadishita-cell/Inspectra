@@ -1,17 +1,17 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate, Navigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
-import { Building2 } from "lucide-react";
+import { Building2, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { formatApiError } from "@/lib/api";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
+import PasswordStrength from "@/components/PasswordStrength";
 
 export default function RegisterPage() {
-  const { register, user } = useAuth();
+  const { signUpWithPassword, user } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -23,17 +23,23 @@ export default function RegisterPage() {
   const onSubmit = async (e) => {
     e.preventDefault();
     const trimmed = (password || "").trim();
-    if (trimmed.length < 6) {
-      toast.error("Password must be at least 6 characters");
+    if (trimmed.length < 8) {
+      toast.error("Password must be at least 8 characters");
       return;
     }
     setBusy(true);
     try {
-      await register(name, email, password);
-      toast.success("Account created — welcome to Inspectra");
-      navigate("/app");
+      const result = await signUpWithPassword(name, email, password);
+      if (result?.session) {
+        toast.success("Account created — welcome to Inspectra");
+        navigate("/app");
+      } else {
+        // Email confirmation required
+        toast.success("Account created! Please check your inbox to confirm your email.");
+        navigate("/login");
+      }
     } catch (err) {
-      toast.error(formatApiError(err));
+      toast.error(err?.message || "Sign up failed");
     } finally {
       setBusy(false);
     }
@@ -93,8 +99,8 @@ export default function RegisterPage() {
             </div>
             <div>
               <Label htmlFor="password">Password</Label>
-              <Input id="password" data-testid="register-password" type="password" autoComplete="new-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1" />
-              <p className="text-xs text-slate-500 mt-1">Minimum 6 characters.</p>
+              <Input id="password" data-testid="register-password" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1" />
+              <PasswordStrength password={password} />
             </div>
             <Button data-testid="register-submit" type="submit" disabled={busy} className="w-full h-11 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-medium">
               {busy ? "Creating account…" : "Create account"}

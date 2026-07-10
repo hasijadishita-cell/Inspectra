@@ -1,8 +1,7 @@
 import { Button } from "@/components/ui/button";
+import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
 
-// REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS,
-// THIS BREAKS THE AUTH. redirect_url is derived at click-time from
-// window.location.origin so the user returns to the exact domain they came from.
 function GoogleIcon() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" className="h-4 w-4">
@@ -15,10 +14,18 @@ function GoogleIcon() {
 }
 
 export default function GoogleSignInButton({ testId = "google-signin-button", label = "Continue with Google" }) {
-  const onClick = () => {
-    // Dynamically build redirect from the browser's current origin — do NOT hardcode.
-    const redirectUrl = window.location.origin + "/app";
-    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+  const onClick = async () => {
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) throw error;
+    } catch (e) {
+      toast.error(e?.message || "Google sign-in failed");
+    }
   };
 
   return (

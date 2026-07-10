@@ -4,7 +4,7 @@ import { LogOut } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 export default function SettingsPage() {
-  const { user, logout } = useAuth();
+  const { user, signOut } = useAuth();
   const navigate = useNavigate();
 
   return (
@@ -27,7 +27,7 @@ export default function SettingsPage() {
           <Button
             variant="outline"
             className="text-rose-700 border-rose-200 hover:bg-rose-50"
-            onClick={async () => { await logout(); navigate("/login"); }}
+            onClick={async () => { await signOut(); navigate("/login"); }}
             data-testid="settings-logout-button"
           >
             <LogOut className="h-4 w-4 mr-2" /> Sign out

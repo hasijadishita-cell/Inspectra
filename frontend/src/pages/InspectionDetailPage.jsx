@@ -331,8 +331,24 @@ function RoomCard({ room, onPatch, onRemove }) {
         photo_ids: (room.photos || []).map((p) => p.id),
         room_name: room.name,
       });
-      onPatch({ findings: [...(room.findings || []), ...data.findings] });
-      toast.info("AI suggestions added — review and confirm each one.");
+      const patch = { findings: [...(room.findings || []), ...data.findings] };
+      onPatch(patch);
+      if (data.suggested_condition) {
+        toast(
+          `AI suggests condition: ${data.suggested_condition}${
+            data.summary ? " — " + data.summary : ""
+          }`,
+          {
+            duration: 8000,
+            action: {
+              label: "Apply",
+              onClick: () => onPatch({ condition: data.suggested_condition }),
+            },
+          }
+        );
+      } else {
+        toast.info("AI suggestions added — review and confirm each one.");
+      }
     } catch (err) {
       toast.error(formatApiError(err));
     } finally {

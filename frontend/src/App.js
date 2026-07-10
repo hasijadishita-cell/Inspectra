@@ -12,6 +12,7 @@ import InspectionDetailPage from "@/pages/InspectionDetailPage";
 import ReportPreviewPage from "@/pages/ReportPreviewPage";
 import ReportsPage from "@/pages/ReportsPage";
 import SettingsPage from "@/pages/SettingsPage";
+import AssistantPage from "@/pages/AssistantPage";
 
 export default function App() {
   return (
@@ -35,6 +36,7 @@ export default function App() {
             <Route path="inspections/:id" element={<InspectionDetailPage />} />
             <Route path="inspections/:id/preview" element={<ReportPreviewPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="assistant" element={<AssistantPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/app" replace />} />

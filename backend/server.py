@@ -23,6 +23,18 @@ from reportlab.lib import colors
 from reportlab.lib.units import cm
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage, PageBreak
 
+# Gemini via Emergent Integrations
+from emergentintegrations.llm.chat import (
+    LlmChat,
+    UserMessage,
+    ImageContent,
+    TextDelta,
+    StreamDone,
+)
+import base64
+import json
+import re
+
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
@@ -349,46 +361,288 @@ async def delete_photo(photo_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 # --------------------------
-# Mock AI analysis
+# AI: Gemini 3 Flash vision analysis + chat
 # --------------------------
-MOCK_FINDINGS_POOL = [
-    "Minor paint scuff visible on wall.",
-    "Possible water staining near ceiling.",
-    "Carpet appears worn in high-traffic areas.",
-    "No obvious damage detected.",
-    "Baseboard shows minor chipping.",
-    "Light fixture appears loose or off-centre.",
-    "Window seal appears degraded.",
-    "Small crack visible in tile grout.",
-    "Door hinge shows signs of wear.",
-    "Surface dust/debris — cleaning recommended.",
-]
+GEMINI_MODEL = "gemini-3-flash-preview"
+CONDITION_VALUES = {"Good", "Fair", "Poor", "Requires Attention"}
+
+VISION_SYSTEM_PROMPT = (
+    "You are Inspectra, an expert residential property inspector. You will be shown "
+    "one or more photos of a specific room or area and asked to produce a JSON object "
+    "of concise, factual, professional findings. "
+    "You must respond with STRICT JSON only (no markdown, no code fences, no prose) "
+    'in this exact shape: {"findings": ["...", "..."], "suggested_condition": '
+    '"Good | Fair | Poor | Requires Attention", "summary": "one-sentence overall summary"}. '
+    "Rules: 2-6 findings max, each 6-18 words, describe only visible defects/wear/"
+    "notable features (no speculation about causes or dollar figures). If nothing "
+    "is wrong, return one finding like 'No obvious damage detected.' and condition 'Good'. "
+    "Condition rubric: Good=no defects, Fair=minor cosmetic wear, Poor=significant wear "
+    "or multiple defects, Requires Attention=safety/urgent maintenance issue."
+)
 
 class AnalyzeInput(BaseModel):
     photo_ids: List[str] = []
     room_name: Optional[str] = None
 
+def _extract_json(text: str) -> dict:
+    """Best-effort strict JSON extraction from LLM output."""
+    text = (text or "").strip()
+    # Strip markdown fences if present
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    try:
+        return json.loads(text)
+    except Exception:
+        # find first { ... } block
+        m = re.search(r"\{.*\}", text, flags=re.DOTALL)
+        if m:
+            try:
+                return json.loads(m.group(0))
+            except Exception:
+                pass
+    return {}
+
+async def _gemini_analyze(image_bytes_list: list, room_name: Optional[str]) -> dict:
+    if not EMERGENT_KEY:
+        raise HTTPException(status_code=500, detail="AI key not configured")
+    session_id = f"vision-{uuid.uuid4()}"
+    chat = LlmChat(
+        api_key=EMERGENT_KEY,
+        session_id=session_id,
+        system_message=VISION_SYSTEM_PROMPT,
+    ).with_model("gemini", GEMINI_MODEL)
+    prompt = (
+        f"Room/area: {room_name or 'Unspecified'}. "
+        f"Analyse the {len(image_bytes_list)} attached photo(s) and return the JSON."
+    )
+    files = [ImageContent(image_base64=base64.b64encode(b).decode("ascii")) for b in image_bytes_list]
+    collected = []
+    try:
+        async for ev in chat.stream_message(UserMessage(text=prompt, file_contents=files)):
+            if isinstance(ev, TextDelta):
+                collected.append(ev.content)
+            elif isinstance(ev, StreamDone):
+                break
+    except Exception as e:
+        logger.error(f"Gemini vision error: {e}")
+        raise HTTPException(status_code=502, detail="AI analysis failed. Please try again.")
+    parsed = _extract_json("".join(collected))
+    findings = parsed.get("findings") or []
+    if not isinstance(findings, list):
+        findings = []
+    findings = [str(f).strip() for f in findings if str(f).strip()][:6]
+    cond = parsed.get("suggested_condition")
+    if cond not in CONDITION_VALUES:
+        cond = None
+    summary = str(parsed.get("summary") or "").strip()
+    if not findings:
+        findings = ["No obvious damage detected."]
+        cond = cond or "Good"
+    return {"findings": findings, "suggested_condition": cond, "summary": summary}
+
 @api_router.post("/ai/analyze")
 async def analyze_photos(payload: AnalyzeInput, user: dict = Depends(get_current_user)):
-    # Deterministic mock: pick 2-4 findings based on photo count / hash
-    import random
-    seed_str = "|".join(payload.photo_ids) + (payload.room_name or "")
-    rng = random.Random(seed_str or "default")
-    count = max(2, min(4, len(payload.photo_ids) + 1))
-    picks = rng.sample(MOCK_FINDINGS_POOL, count)
+    if not payload.photo_ids:
+        raise HTTPException(status_code=400, detail="At least one photo is required")
+    # Load photo bytes from storage (only user's own photos)
+    image_bytes_list = []
+    for pid in payload.photo_ids[:6]:  # cap to 6 for cost/latency
+        photo = await db.photos.find_one({"id": pid, "user_id": user["id"], "is_deleted": False})
+        if not photo:
+            continue
+        try:
+            data, _ = get_object(photo["storage_path"])
+            image_bytes_list.append(data)
+        except Exception as e:
+            logger.warning(f"Skipping photo {pid}: {e}")
+    if not image_bytes_list:
+        raise HTTPException(status_code=400, detail="No accessible photos to analyse")
+
+    result = await _gemini_analyze(image_bytes_list, payload.room_name)
     findings = [
-        {
-            "id": str(uuid.uuid4()),
-            "text": p,
-            "source": "ai",
-            "confirmed": False,
-        }
-        for p in picks
+        {"id": str(uuid.uuid4()), "text": t, "source": "ai", "confirmed": False}
+        for t in result["findings"]
     ]
     return {
         "findings": findings,
+        "suggested_condition": result["suggested_condition"],
+        "summary": result["summary"],
         "disclaimer": "AI findings are suggestions only and require human confirmation before inclusion in the final report.",
     }
+
+# --------------------------
+# AI: Inspector Assistant chat (SSE streaming, persisted history)
+# --------------------------
+CHAT_SYSTEM_PROMPT = (
+    "You are Inspectra Assistant, an AI helper for property inspectors, landlords, and "
+    "property managers. You help draft inspection notes, summarise reports, write "
+    "tenant/landlord communications, and answer questions about property condition, "
+    "maintenance, and inspection best practice. Keep answers concise, professional, "
+    "and structured (short paragraphs, bullet lists where useful). If the user gives "
+    "you inspection context, ground your answer in it. Always remind users to verify "
+    "any legal, safety, or code-compliance guidance with a licensed professional."
+)
+
+class ChatSendInput(BaseModel):
+    session_id: Optional[str] = None
+    message: str
+    inspection_id: Optional[str] = None  # optional: attach inspection context
+
+async def _build_inspection_context(inspection_id: str, user_id: str) -> str:
+    insp = await db.inspections.find_one({"id": inspection_id, "user_id": user_id}, {"_id": 0})
+    if not insp:
+        return ""
+    rooms_summary = []
+    for r in insp.get("rooms", []):
+        confirmed = [f["text"] for f in (r.get("findings") or []) if f.get("confirmed") or f.get("source") == "manual"]
+        rooms_summary.append(
+            f"- {r.get('name')}: condition={r.get('condition') or 'N/A'}; "
+            f"notes={(r.get('notes') or '').strip()[:200] or 'none'}; "
+            f"findings={'; '.join(confirmed) if confirmed else 'none'}"
+        )
+    return (
+        f"Inspection context — Name: {insp.get('name')} | Address: {insp.get('address')} | "
+        f"Type: {insp.get('inspection_type')} | Date: {insp.get('inspection_date')} | "
+        f"Tenant: {insp.get('tenant_name') or 'N/A'} | Inspector: {insp.get('inspector_name')} | "
+        f"Status: {insp.get('status')}\nRooms:\n" + "\n".join(rooms_summary)
+    )
+
+@api_router.get("/ai/chat/sessions")
+async def list_chat_sessions(user: dict = Depends(get_current_user)):
+    items = await db.chat_sessions.find({"user_id": user["id"]}, {"_id": 0}).sort("updated_at", -1).to_list(100)
+    return items
+
+@api_router.post("/ai/chat/sessions")
+async def create_chat_session(user: dict = Depends(get_current_user)):
+    now = datetime.now(timezone.utc).isoformat()
+    sess = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "title": "New chat",
+        "created_at": now,
+        "updated_at": now,
+    }
+    await db.chat_sessions.insert_one(sess)
+    sess.pop("_id", None)
+    return sess
+
+@api_router.get("/ai/chat/sessions/{session_id}/messages")
+async def list_chat_messages(session_id: str, user: dict = Depends(get_current_user)):
+    sess = await db.chat_sessions.find_one({"id": session_id, "user_id": user["id"]})
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found")
+    items = await db.chat_messages.find(
+        {"session_id": session_id, "user_id": user["id"]}, {"_id": 0}
+    ).sort("created_at", 1).to_list(500)
+    return items
+
+@api_router.delete("/ai/chat/sessions/{session_id}")
+async def delete_chat_session(session_id: str, user: dict = Depends(get_current_user)):
+    res = await db.chat_sessions.delete_one({"id": session_id, "user_id": user["id"]})
+    await db.chat_messages.delete_many({"session_id": session_id, "user_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"ok": True}
+
+@api_router.post("/ai/chat/send")
+async def chat_send(payload: ChatSendInput, user: dict = Depends(get_current_user)):
+    if not (payload.message or "").strip():
+        raise HTTPException(status_code=400, detail="Message is empty")
+
+    # Get or create session
+    session_id = payload.session_id
+    if session_id:
+        sess = await db.chat_sessions.find_one({"id": session_id, "user_id": user["id"]})
+        if not sess:
+            raise HTTPException(status_code=404, detail="Session not found")
+    else:
+        session_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        await db.chat_sessions.insert_one({
+            "id": session_id,
+            "user_id": user["id"],
+            "title": (payload.message.strip()[:60] or "New chat"),
+            "created_at": now,
+            "updated_at": now,
+        })
+
+    # Load history
+    history = await db.chat_messages.find(
+        {"session_id": session_id, "user_id": user["id"]}, {"_id": 0}
+    ).sort("created_at", 1).to_list(200)
+
+    # Persist user message
+    now_iso = datetime.now(timezone.utc).isoformat()
+    user_msg = {
+        "id": str(uuid.uuid4()),
+        "session_id": session_id,
+        "user_id": user["id"],
+        "role": "user",
+        "content": payload.message,
+        "created_at": now_iso,
+    }
+    await db.chat_messages.insert_one(dict(user_msg))
+
+    # Build a fresh Gemini chat and replay history + optional inspection context
+    chat = LlmChat(
+        api_key=EMERGENT_KEY,
+        session_id=session_id,
+        system_message=CHAT_SYSTEM_PROMPT,
+    ).with_model("gemini", GEMINI_MODEL)
+
+    prefix_parts = []
+    if payload.inspection_id:
+        ctx = await _build_inspection_context(payload.inspection_id, user["id"])
+        if ctx:
+            prefix_parts.append(f"[CONTEXT]\n{ctx}\n[/CONTEXT]")
+    # Include prior conversation as plain text (library holds per-session, but we're
+    # re-instantiating; feed prior turns into the prompt).
+    if history:
+        convo_lines = []
+        for m in history[-20:]:  # last 20 turns
+            role = m.get("role", "user").upper()
+            convo_lines.append(f"{role}: {m.get('content','')}")
+        prefix_parts.append("[PRIOR CONVERSATION]\n" + "\n".join(convo_lines) + "\n[/PRIOR CONVERSATION]")
+    prefix_parts.append(f"USER: {payload.message}")
+    prompt = "\n\n".join(prefix_parts)
+
+    async def event_generator():
+        collected = []
+        try:
+            async for ev in chat.stream_message(UserMessage(text=prompt)):
+                if isinstance(ev, TextDelta):
+                    collected.append(ev.content)
+                    # SSE data line — escape newlines
+                    safe = ev.content.replace("\r", "").replace("\n", "\\n")
+                    yield f"event: token\ndata: {safe}\n\n"
+                elif isinstance(ev, StreamDone):
+                    break
+        except Exception as e:
+            logger.error(f"Chat stream error: {e}")
+            yield f"event: error\ndata: {str(e)[:200]}\n\n"
+        # Persist assistant message + update session
+        assistant_text = "".join(collected).strip()
+        if assistant_text:
+            await db.chat_messages.insert_one({
+                "id": str(uuid.uuid4()),
+                "session_id": session_id,
+                "user_id": user["id"],
+                "role": "assistant",
+                "content": assistant_text,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            })
+        await db.chat_sessions.update_one(
+            {"id": session_id, "user_id": user["id"]},
+            {"$set": {"updated_at": datetime.now(timezone.utc).isoformat()}},
+        )
+        yield f"event: done\ndata: {session_id}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 # --------------------------
 # PDF Report
@@ -575,6 +829,8 @@ async def startup():
     await db.users.create_index("email", unique=True)
     await db.inspections.create_index([("user_id", 1), ("updated_at", -1)])
     await db.photos.create_index([("user_id", 1), ("id", 1)])
+    await db.chat_sessions.create_index([("user_id", 1), ("updated_at", -1)])
+    await db.chat_messages.create_index([("session_id", 1), ("created_at", 1)])
     try:
         init_storage()
         logger.info("Object storage initialized")

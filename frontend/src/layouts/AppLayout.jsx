@@ -8,6 +8,7 @@ import {
   Settings,
   LogOut,
   Building2,
+  Sparkles,
 } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
 
@@ -15,6 +16,7 @@ const links = [
   { to: "/app", icon: LayoutDashboard, label: "Dashboard", end: true, testid: "nav-dashboard" },
   { to: "/app/inspections", icon: ClipboardList, label: "Inspections", testid: "nav-inspections" },
   { to: "/app/inspections/new", icon: PlusSquare, label: "New Inspection", testid: "nav-new-inspection" },
+  { to: "/app/assistant", icon: Sparkles, label: "AI Assistant", testid: "nav-assistant" },
   { to: "/app/reports", icon: FileText, label: "Reports", testid: "nav-reports" },
   { to: "/app/settings", icon: Settings, label: "Settings", testid: "nav-settings" },
 ];
@@ -105,7 +107,7 @@ export default function AppLayout() {
         </div>
 
         {/* Mobile bottom nav */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5">
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 grid grid-cols-6">
           {links.map((l) => (
             <NavLink
               key={l.to}

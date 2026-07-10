@@ -6,7 +6,7 @@ Build a full-stack responsive web application called Inspectra, an AI-assisted p
 ## Architecture
 - **Backend**: FastAPI (`/app/backend/server.py`) + MongoDB (motor) — routes under `/api`
 - **Frontend**: React 19 + React Router 7 + Tailwind + Shadcn UI
-- **Auth**: JWT (7-day access token), bcrypt password hashing, httpOnly cookie + Authorization header
+- **Auth**: Supabase Auth (email/password and Google OAuth); Supabase access tokens authorize backend API requests
 - **Photo storage**: Emergent Object Storage (`EMERGENT_LLM_KEY`), path `inspectra/uploads/{user_id}/{uuid}.{ext}`; served via `/api/photos/{id}?auth=<token>` (query-param auth required for `<img src>`)
 - **PDF**: reportlab, server-generated at `/api/inspections/{id}/report.pdf?auth=<token>`
 - **AI**: Mock endpoint `/api/ai/analyze` — deterministic sampling from a findings pool; frontend structure allows swap-in of Gemini 3 Flash / GPT-5.2 Vision later without frontend changes
@@ -26,8 +26,8 @@ Build a full-stack responsive web application called Inspectra, an AI-assisted p
 - Responsive: desktop/tablet/mobile
 
 ## What's been implemented — 2026-02-10 (updated)
-- ✅ JWT auth (register / login / me / logout) with bcrypt + whitespace-tolerant normalization
-- ✅ **Sign in with Google** via Emergent-managed OAuth — hash-based `/app#session_id=` callback, `/api/auth/google/session` exchanges to our JWT, auto-links by email, seeds sample inspection on first sign-in
+- ✅ Supabase email/password signup, login, password recovery, session persistence, and logout
+- ✅ **Sign in with Google** via Supabase OAuth, with `/auth/callback` session handling and account linking by verified token email
 - ✅ Per-user sample inspection auto-seed on signup (email or Google)
 - ✅ Inspections CRUD + stats aggregation
 - ✅ Room management (add via suggestions or custom, condition, notes)
@@ -46,7 +46,7 @@ Build a full-stack responsive web application called Inspectra, an AI-assisted p
 
 ### P1 (recommended next)
 - Swap mock AI for real Gemini 3 Flash / GPT-5.2 Vision (endpoint contract already matches)
-- Password reset flow (forgot-password + reset-password endpoints exist in playbook, not exposed yet)
+- Verify production email templates and redirect allowlists for signup confirmation and password recovery
 - Client-side upload progress + drag-and-drop photo zones
 
 ### P2 (nice to have)
@@ -54,7 +54,7 @@ Build a full-stack responsive web application called Inspectra, an AI-assisted p
 - Photo annotation (draw/circle on photos before AI analysis)
 - Multi-tenant / team management
 - Property library (reuse addresses/tenants across inspections)
-- Rate limiting / brute-force lockout on `/auth/login`
+- Review Supabase Auth rate limits and bot protection before production launch
 
 ## Next tasks
 1. Wire real AI vision (Gemini 3 Flash) into `/api/ai/analyze` behind a feature flag

@@ -5,8 +5,10 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft, Download, PenSquare, Building2, User } from "lucide-react";
 import { toast } from "sonner";
 import StatusBadge, { ConditionBadge } from "@/components/StatusBadge";
+import { useAuth } from "@/context/AuthContext";
 
 export default function ReportPreviewPage() {
+  const { session } = useAuth();
   const { id } = useParams();
   const navigate = useNavigate();
   const [insp, setInsp] = useState(null);
@@ -30,7 +32,7 @@ export default function ReportPreviewPage() {
   if (!insp) return null;
 
   const openPdf = () => {
-    window.open(reportPdfUrl(id), "_blank");
+    window.open(reportPdfUrl(id, session?.access_token), "_blank");
   };
 
   return (
@@ -99,7 +101,7 @@ export default function ReportPreviewPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                     {room.photos.map((p) => (
                       <div key={p.id} className="rounded-lg overflow-hidden border border-slate-200">
-                        <img src={photoUrl(p.id)} alt={p.caption || room.name} className="w-full h-28 object-cover" />
+                        <img src={photoUrl(p.id, session?.access_token)} alt={p.caption || room.name} className="w-full h-28 object-cover" />
                         {p.caption && <div className="p-2 text-xs text-slate-600 truncate">{p.caption}</div>}
                       </div>
                     ))}

@@ -5,8 +5,10 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import StatusBadge from "@/components/StatusBadge";
 import { Download, Eye, FileText } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 
 export default function ReportsPage() {
+  const { session } = useAuth();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -55,7 +57,7 @@ export default function ReportsPage() {
                   <Link to={`/app/inspections/${it.id}/preview`}>
                     <Button variant="outline" size="sm" data-testid={`preview-report-${it.id}`}><Eye className="h-4 w-4 mr-1" /> Preview</Button>
                   </Link>
-                  <a href={reportPdfUrl(it.id)} target="_blank" rel="noreferrer">
+                  <a href={reportPdfUrl(it.id, session?.access_token)} target="_blank" rel="noreferrer">
                     <Button size="sm" className="bg-sky-600 hover:bg-sky-700 text-white" data-testid={`download-report-${it.id}`}><Download className="h-4 w-4 mr-1" /> PDF</Button>
                   </a>
                 </div>

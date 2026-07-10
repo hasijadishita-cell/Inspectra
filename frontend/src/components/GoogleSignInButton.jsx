@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 
 function GoogleIcon() {
@@ -14,15 +14,11 @@ function GoogleIcon() {
 }
 
 export default function GoogleSignInButton({ testId = "google-signin-button", label = "Continue with Google" }) {
+  const { signInWithGoogle } = useAuth();
+
   const onClick = async () => {
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-        },
-      });
-      if (error) throw error;
+      await signInWithGoogle();
     } catch (e) {
       toast.error(e?.message || "Google sign-in failed");
     }

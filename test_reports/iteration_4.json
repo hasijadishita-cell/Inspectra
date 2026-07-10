@@ -1,0 +1,37 @@
+{
+  "summary": "Tested Emergent Google Sign-in integration (backend endpoint contract + frontend wiring) and regression on email/password auth. 6/7 backend tests pass; 1 failure reveals a real 500 bug when a Google-only user (password_hash=None) attempts password login. All frontend UI checks pass: Google buttons render on /login and /register with correct labels and testids, both build the correct redirect URL (https://auth.emergentagent.com/?redirect=<encoded origin>/app), AppRouter intercepts hash `session_id=` and renders <div data-testid='auth-callback'> instead of bouncing to /login, AuthProvider skips /api/auth/me during the callback race window (0 /me calls observed), fake session_id fails cleanly with redirect to /login, and password-login regression works end-to-end.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "/api/auth/login", "issue": "Returns 500 (AttributeError: 'NoneType' object has no attribute 'encode' at server.py:100 in verify_password) when a Google-only user (password_hash=None in DB) submits any password. Expected: 401 'Invalid email or password'. Root cause: verify_password calls hashed.encode() before checking if hashed is None. Fix: in login endpoint or verify_password, guard: `if not user or not user.get('password_hash') or not verify_password(...)` -> 401.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_google_auth.py",
+    "/app/test_reports/pytest/pytest_google_auth.xml"
+  ],
+  "action_items": [
+    "Fix /api/auth/login to return 401 (not 500) when user's password_hash is None (Google-only accounts). Guard against None before bcrypt.checkpw. This is the exact scenario called out in the review request ('password_hash is None -> bcrypt fails -> 401, which is expected') — currently crashes to 500."
+  ],
+  "critical_code_review_comments": [
+    "verify_password(pw, hashed) does not handle hashed=None — must be defensive since Google-only users have password_hash=None in Mongo.",
+    "server.py is ~932 lines (up from 866). Consider splitting auth (email+google), inspections, photos, ai_chat, pdf into modules.",
+    "google_session endpoint mutates auth_provider string by concatenation (e.g. 'password'+'+google'). If called twice it could produce 'password+google+google'. The `elif 'google' not in ...` guard prevents that — OK, but consider a set/list.",
+    "Frontend AuthContext.login/register set user to {id,email,name} but /me returns picture too. After a page reload the user object will include picture; immediately after login it won't. Minor consistency issue — consider always calling refreshUser() after login to sync."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_google_auth.py (new)"
+  ],
+  "success_rate": {"backend": "86% (6/7) — 1 failure is a real 500 bug", "frontend": "100% (Google button wiring + AuthCallback hash interception + AuthProvider /me skip + password login regression all pass)"},
+  "test_credentials": "testuser@example.com / password123 (verified). Google-only user seeded directly into Mongo for the negative test then cleaned up.",
+  "seed_data_creation": "Test inserted one google-only user (password_hash=None, auth_provider='google') directly into db.users to reproduce the 500 bug; cleanup performed in finally block.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Google auth UI wiring + AuthCallback interception + AuthProvider /me-skip guard are all correct and verified. Real OAuth cannot be completed headlessly, so the /api/auth/google/session endpoint contract was tested only against invalid session_ids (401 for bad, 400 for empty/whitespace, 422 for missing key — all correct). The one open bug is /api/auth/login returning 500 for Google-only accounts — fix and re-run test_google_auth.py::TestGoogleOnlyUserCannotPasswordLogin.",
+  "rca of the issue": "In server.py::login (line 224): `if not user or not verify_password(password, user['password_hash']):` short-circuits only when user is falsy. When user exists but password_hash is None (Google-only user), Python evaluates verify_password(password, None), which calls None.encode('utf-8') at line 100 -> AttributeError -> uncaught -> FastAPI returns 500. Fix: `if not user or not user.get('password_hash') or not verify_password(password, user['password_hash']):` yields the expected 401 without leaking whether the account exists."
+}

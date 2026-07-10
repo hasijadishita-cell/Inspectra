@@ -235,7 +235,72 @@ async def logout(response: Response):
 
 @api_router.get("/auth/me")
 async def me(user: dict = Depends(get_current_user)):
-    return {"id": user["id"], "email": user["email"], "name": user["name"]}
+    return {"id": user["id"], "email": user["email"], "name": user["name"], "picture": user.get("picture")}
+
+# --------------------------
+# Emergent Google Auth: exchange session_id → our JWT
+# --------------------------
+EMERGENT_SESSION_DATA_URL = "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data"
+
+class GoogleSessionInput(BaseModel):
+    session_id: str
+
+@api_router.post("/auth/google/session")
+async def google_session(payload: GoogleSessionInput, response: Response):
+    session_id = (payload.session_id or "").strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Missing session_id")
+    try:
+        r = requests.get(
+            EMERGENT_SESSION_DATA_URL,
+            headers={"X-Session-ID": session_id},
+            timeout=15,
+        )
+    except Exception as e:
+        logger.error(f"Emergent session-data request failed: {e}")
+        raise HTTPException(status_code=502, detail="Google auth service unavailable")
+    if r.status_code != 200:
+        logger.warning(f"Emergent session-data non-200: {r.status_code} body={r.text[:200]}")
+        raise HTTPException(status_code=401, detail="Invalid or expired Google session")
+    data = r.json() or {}
+    email = (data.get("email") or "").strip().lower()
+    name = (data.get("name") or "").strip() or (email.split("@")[0] if email else "User")
+    picture = data.get("picture") or None
+    if not email:
+        raise HTTPException(status_code=502, detail="Google account did not return an email")
+
+    existing = await db.users.find_one({"email": email})
+    if existing:
+        user_id = existing["id"]
+        # Update picture / provider metadata if not set
+        updates = {}
+        if picture and existing.get("picture") != picture:
+            updates["picture"] = picture
+        if not existing.get("auth_provider"):
+            updates["auth_provider"] = "google" if not existing.get("password_hash") else "password+google"
+        elif "google" not in existing.get("auth_provider", ""):
+            updates["auth_provider"] = existing["auth_provider"] + "+google"
+        if updates:
+            await db.users.update_one({"id": user_id}, {"$set": updates})
+        user_name = existing.get("name") or name
+    else:
+        user_id = str(uuid.uuid4())
+        await db.users.insert_one({
+            "id": user_id,
+            "email": email,
+            "name": name,
+            "picture": picture,
+            "password_hash": None,
+            "auth_provider": "google",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        # Seed one sample inspection for the new user (same as email/password register)
+        await seed_sample_inspection(user_id, name)
+        user_name = name
+
+    token = create_access_token(user_id, email)
+    set_auth_cookie(response, token)
+    return {"id": user_id, "email": email, "name": user_name, "picture": picture, "token": token}
 
 # --------------------------
 # Inspections CRUD

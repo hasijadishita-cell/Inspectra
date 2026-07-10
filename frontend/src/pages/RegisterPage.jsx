@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { formatApiError } from "@/lib/api";
+import GoogleSignInButton from "@/components/GoogleSignInButton";
 
 export default function RegisterPage() {
   const { register, user } = useAuth();
@@ -77,6 +78,11 @@ export default function RegisterPage() {
           <p className="mt-2 text-slate-500 text-sm">No credit card required.</p>
 
           <form onSubmit={onSubmit} className="mt-8 space-y-4">
+            <GoogleSignInButton testId="register-google-button" label="Sign up with Google" />
+            <div className="relative py-1">
+              <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200" /></div>
+              <div className="relative flex justify-center"><span className="bg-white px-3 text-[10px] uppercase tracking-[0.2em] font-bold text-slate-400">or with email</span></div>
+            </div>
             <div>
               <Label htmlFor="name">Full name</Label>
               <Input id="name" data-testid="register-name" required value={name} onChange={(e) => setName(e.target.value)} className="mt-1" placeholder="Alex Rivera" />

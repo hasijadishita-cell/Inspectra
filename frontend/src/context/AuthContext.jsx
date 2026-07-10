@@ -53,8 +53,26 @@ export function AuthProvider({ children }) {
     setUser(false);
   };
 
+  const refreshUser = async (u) => {
+    if (u) {
+      setUser(u);
+      setLoading(false);
+      return u;
+    }
+    try {
+      const { data } = await api.get("/auth/me");
+      setUser(data);
+      return data;
+    } catch {
+      clearToken();
+      setUser(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, formatApiError }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser, formatApiError }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="7" time="1.999" timestamp="2026-07-10T10:43:29.647978+00:00" hostname="agent-env-1ecc22ee-75e3-4654-bd77-e43f05cf7bac"><testcase classname="tests.test_google_auth.TestPasswordAuthRegression" name="test_existing_test_user_login" time="0.546" /><testcase classname="tests.test_google_auth.TestGoogleSessionEndpoint" name="test_invalid_session_id_returns_401" time="0.288" /><testcase classname="tests.test_google_auth.TestGoogleSessionEndpoint" name="test_empty_session_id_returns_400" time="0.259" /><testcase classname="tests.test_google_auth.TestPasswordAuthRegression" name="test_register_login_and_me_returns_picture_field" time="0.762" /><testcase classname="tests.test_google_auth.TestGoogleSessionEndpoint" name="test_missing_session_id_returns_422" time="0.313" /><testcase classname="tests.test_google_auth.TestGoogleSessionEndpoint" name="test_whitespace_only_session_id_returns_400" time="0.352" /><testcase classname="tests.test_google_auth.TestGoogleOnlyUserCannotPasswordLogin" name="test_google_only_user_password_login_fails" time="0.071"><failure message="pymongo.errors.InvalidURI: Invalid URI scheme: URI must begin with 'mongodb://' or 'mongodb+srv://'">backend/tests/test_google_auth.py:122: in test_google_only_user_password_login_fails
+    asyncio.get_event_loop().run_until_complete(seed())
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+backend/tests/test_google_auth.py:103: in seed
+    client = AsyncIOMotorClient(mongo_url)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/core.py:148: in __init__
+    delegate = self.__delegate_class__(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/pymongo/mongo_client.py:771: in __init__
+    res = uri_parser.parse_uri(
+/root/.venv/lib/python3.11/site-packages/pymongo/uri_parser.py:497: in parse_uri
+    raise InvalidURI(f"Invalid URI scheme: URI must begin with '{SCHEME}' or '{SRV_SCHEME}'")
+E   pymongo.errors.InvalidURI: Invalid URI scheme: URI must begin with 'mongodb://' or 'mongodb+srv://'</failure></testcase></testsuite></testsuites>

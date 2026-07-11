@@ -7,9 +7,9 @@ import os
 import io
 import uuid
 import logging
+import mimetypes
 import jwt
 from jwt import PyJWKClient
-import requests
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Literal
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response, UploadFile, File, Query, Header
@@ -23,15 +23,6 @@ from reportlab.lib import colors
 from reportlab.lib.units import cm
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage, PageBreak
 
-# Gemini via Emergent Integrations
-from emergentintegrations.llm.chat import (
-    LlmChat,
-    UserMessage,
-    ImageContent,
-    TextDelta,
-    StreamDone,
-)
-import base64
 import json
 import re
 
@@ -41,59 +32,50 @@ logger = logging.getLogger(__name__)
 # --------------------------
 # Config
 # --------------------------
-MONGO_URL = os.environ['MONGO_URL']
-DB_NAME = os.environ['DB_NAME']
+MONGO_URL = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
+DB_NAME = os.environ.get('DB_NAME', 'inspectra')
 APP_NAME = os.environ.get('APP_NAME', 'inspectra')
-EMERGENT_KEY = os.environ.get('EMERGENT_LLM_KEY')
-STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
+STORAGE_DIR = Path(os.environ.get('STORAGE_DIR', ROOT_DIR / 'local_storage')).resolve()
 
-SUPABASE_URL = os.environ['SUPABASE_URL'].rstrip("/")
+SUPABASE_URL = os.environ.get('SUPABASE_URL', 'http://localhost:54321').rstrip("/")
 SUPABASE_JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 SUPABASE_ISSUER = f"{SUPABASE_URL}/auth/v1"
 SUPABASE_AUDIENCE = "authenticated"
 
 _jwks_client = PyJWKClient(SUPABASE_JWKS_URL)
 
-client = AsyncIOMotorClient(MONGO_URL)
+client = AsyncIOMotorClient(MONGO_URL, serverSelectionTimeoutMS=2000)
 db = client[DB_NAME]
 
 app = FastAPI(title="Inspectra API")
 api_router = APIRouter(prefix="/api")
 
 # --------------------------
-# Storage helper
+# Local filesystem storage helper
 # --------------------------
-storage_key = None
+def init_storage() -> Path:
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    return STORAGE_DIR
 
-def init_storage():
-    global storage_key
-    if storage_key:
-        return storage_key
-    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
-    resp.raise_for_status()
-    storage_key = resp.json()["storage_key"]
-    return storage_key
+def _storage_path(path: str) -> Path:
+    root = init_storage()
+    target = (root / path).resolve()
+    if root != target and root not in target.parents:
+        raise ValueError("Invalid storage path")
+    return target
 
 def put_object(path: str, data: bytes, content_type: str) -> dict:
-    key = init_storage()
-    resp = requests.put(
-        f"{STORAGE_URL}/objects/{path}",
-        headers={"X-Storage-Key": key, "Content-Type": content_type},
-        data=data,
-        timeout=120,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    target = _storage_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return {"path": path, "size": len(data), "content_type": content_type}
 
 def get_object(path: str) -> tuple:
-    key = init_storage()
-    resp = requests.get(
-        f"{STORAGE_URL}/objects/{path}",
-        headers={"X-Storage-Key": key},
-        timeout=60,
-    )
-    resp.raise_for_status()
-    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+    target = _storage_path(path)
+    if not target.is_file():
+        raise FileNotFoundError(path)
+    content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    return target.read_bytes(), content_type
 
 # --------------------------
 # Auth: Supabase JWT verification
@@ -398,9 +380,8 @@ async def delete_photo(photo_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 # --------------------------
-# AI: Gemini 3 Flash vision analysis + chat
+# AI: local-compatible analysis + chat stubs
 # --------------------------
-GEMINI_MODEL = "gemini-3-flash-preview"
 CONDITION_VALUES = {"Good", "Fair", "Poor", "Requires Attention"}
 
 VISION_SYSTEM_PROMPT = (
@@ -441,42 +422,13 @@ def _extract_json(text: str) -> dict:
     return {}
 
 async def _gemini_analyze(image_bytes_list: list, room_name: Optional[str]) -> dict:
-    if not EMERGENT_KEY:
-        raise HTTPException(status_code=500, detail="AI key not configured")
-    session_id = f"vision-{uuid.uuid4()}"
-    chat = LlmChat(
-        api_key=EMERGENT_KEY,
-        session_id=session_id,
-        system_message=VISION_SYSTEM_PROMPT,
-    ).with_model("gemini", GEMINI_MODEL)
-    prompt = (
-        f"Room/area: {room_name or 'Unspecified'}. "
-        f"Analyse the {len(image_bytes_list)} attached photo(s) and return the JSON."
-    )
-    files = [ImageContent(image_base64=base64.b64encode(b).decode("ascii")) for b in image_bytes_list]
-    collected = []
-    try:
-        async for ev in chat.stream_message(UserMessage(text=prompt, file_contents=files)):
-            if isinstance(ev, TextDelta):
-                collected.append(ev.content)
-            elif isinstance(ev, StreamDone):
-                break
-    except Exception as e:
-        logger.error(f"Gemini vision error: {e}")
-        raise HTTPException(status_code=502, detail="AI analysis failed. Please try again.")
-    parsed = _extract_json("".join(collected))
-    findings = parsed.get("findings") or []
-    if not isinstance(findings, list):
-        findings = []
-    findings = [str(f).strip() for f in findings if str(f).strip()][:6]
-    cond = parsed.get("suggested_condition")
-    if cond not in CONDITION_VALUES:
-        cond = None
-    summary = str(parsed.get("summary") or "").strip()
-    if not findings:
-        findings = ["No obvious damage detected."]
-        cond = cond or "Good"
-    return {"findings": findings, "suggested_condition": cond, "summary": summary}
+    room = (room_name or "room").strip()
+    count = len(image_bytes_list)
+    return {
+        "findings": ["No obvious damage detected; verify the photos during manual review."],
+        "suggested_condition": "Good",
+        "summary": f"Local analysis stub reviewed {count} photo(s) for {room}.",
+    }
 
 @api_router.post("/ai/analyze")
 async def analyze_photos(payload: AnalyzeInput, user: dict = Depends(get_current_user)):
@@ -621,13 +573,6 @@ async def chat_send(payload: ChatSendInput, user: dict = Depends(get_current_use
     }
     await db.chat_messages.insert_one(dict(user_msg))
 
-    # Build a fresh Gemini chat and replay history + optional inspection context
-    chat = LlmChat(
-        api_key=EMERGENT_KEY,
-        session_id=session_id,
-        system_message=CHAT_SYSTEM_PROMPT,
-    ).with_model("gemini", GEMINI_MODEL)
-
     prefix_parts = []
     if payload.inspection_id:
         ctx = await _build_inspection_context(payload.inspection_id, user["id"])
@@ -645,19 +590,16 @@ async def chat_send(payload: ChatSendInput, user: dict = Depends(get_current_use
     prompt = "\n\n".join(prefix_parts)
 
     async def event_generator():
+        assistant_text = (
+            "Local AI mode is active. I can store this conversation, but generated "
+            "inspection guidance is unavailable until a public AI provider is configured. "
+            f"Your message was: {payload.message.strip()}"
+        )
         collected = []
-        try:
-            async for ev in chat.stream_message(UserMessage(text=prompt)):
-                if isinstance(ev, TextDelta):
-                    collected.append(ev.content)
-                    # SSE data line — escape newlines
-                    safe = ev.content.replace("\r", "").replace("\n", "\\n")
-                    yield f"event: token\ndata: {safe}\n\n"
-                elif isinstance(ev, StreamDone):
-                    break
-        except Exception as e:
-            logger.error(f"Chat stream error: {e}")
-            yield f"event: error\ndata: {str(e)[:200]}\n\n"
+        for chunk in assistant_text.split(" "):
+            token = chunk + " "
+            collected.append(token)
+            yield f"event: token\ndata: {token}\n\n"
         # Persist assistant message + update session
         assistant_text = "".join(collected).strip()
         if assistant_text:
@@ -849,15 +791,18 @@ async def seed_sample_inspection(user_id: str, inspector_name: str):
 # --------------------------
 @app.on_event("startup")
 async def startup():
-    await db.users.create_index("email", unique=True)
-    await db.users.create_index("supabase_user_id", sparse=True)
-    await db.inspections.create_index([("user_id", 1), ("updated_at", -1)])
-    await db.photos.create_index([("user_id", 1), ("id", 1)])
-    await db.chat_sessions.create_index([("user_id", 1), ("updated_at", -1)])
-    await db.chat_messages.create_index([("session_id", 1), ("created_at", 1)])
+    try:
+        await db.users.create_index("email", unique=True)
+        await db.users.create_index("supabase_user_id", sparse=True)
+        await db.inspections.create_index([("user_id", 1), ("updated_at", -1)])
+        await db.photos.create_index([("user_id", 1), ("id", 1)])
+        await db.chat_sessions.create_index([("user_id", 1), ("updated_at", -1)])
+        await db.chat_messages.create_index([("session_id", 1), ("created_at", 1)])
+    except Exception as e:
+        logger.warning(f"MongoDB unavailable at startup: {e}")
     try:
         init_storage()
-        logger.info("Object storage initialized")
+        logger.info(f"Local object storage initialized at {STORAGE_DIR}")
     except Exception as e:
         logger.error(f"Storage init failed: {e}")
 

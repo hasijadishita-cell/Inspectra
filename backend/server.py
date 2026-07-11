@@ -33,11 +33,21 @@ logger = logging.getLogger(__name__)
 # --------------------------
 # Config
 # --------------------------
+def required_env(name: str) -> str:
+    value = os.environ.get(name, '').strip()
+    if not value:
+        raise RuntimeError(
+            f"Missing required environment variable {name}. "
+            "Copy backend/.env.example to backend/.env and add the required value."
+        )
+    return value
+
+
 APP_NAME = os.environ.get('APP_NAME', 'inspectra')
 STORAGE_DIR = Path(os.environ.get('STORAGE_DIR', ROOT_DIR / 'local_storage')).resolve()
 
-SUPABASE_URL = os.environ.get('SUPABASE_URL', 'http://localhost:54321').rstrip("/")
-SUPABASE_SERVICE_ROLE_KEY = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '')
+SUPABASE_URL = required_env('SUPABASE_URL').rstrip("/")
+SUPABASE_SERVICE_ROLE_KEY = required_env('SUPABASE_SERVICE_ROLE_KEY')
 SUPABASE_JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 SUPABASE_ISSUER = f"{SUPABASE_URL}/auth/v1"
 SUPABASE_AUDIENCE = "authenticated"
@@ -74,8 +84,6 @@ class SupabaseTable:
 
     @property
     def headers(self):
-        if not SUPABASE_SERVICE_ROLE_KEY:
-            raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY is required")
         return {
             "apikey": SUPABASE_SERVICE_ROLE_KEY,
             "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",

@@ -1,8 +1,15 @@
 import axios from "axios";
 import { supabase } from "@/lib/supabase";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-export const API = `${BACKEND_URL}/api`;
+const API_URL = process.env.REACT_APP_API_URL;
+
+if (!API_URL) {
+  throw new Error(
+    "Missing REACT_APP_API_URL. Copy frontend/.env.example to frontend/.env and set the backend API URL."
+  );
+}
+
+export const API = API_URL.replace(/\/$/, "");
 
 export const api = axios.create({
   baseURL: API,

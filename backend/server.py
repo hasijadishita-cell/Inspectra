@@ -8,14 +8,15 @@ import io
 import uuid
 import logging
 import mimetypes
+from types import SimpleNamespace
 import jwt
 from jwt import PyJWKClient
+import httpx
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Literal
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response, UploadFile, File, Query, Header
 from fastapi.responses import StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr, ConfigDict
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -32,20 +33,122 @@ logger = logging.getLogger(__name__)
 # --------------------------
 # Config
 # --------------------------
-MONGO_URL = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
-DB_NAME = os.environ.get('DB_NAME', 'inspectra')
 APP_NAME = os.environ.get('APP_NAME', 'inspectra')
 STORAGE_DIR = Path(os.environ.get('STORAGE_DIR', ROOT_DIR / 'local_storage')).resolve()
 
 SUPABASE_URL = os.environ.get('SUPABASE_URL', 'http://localhost:54321').rstrip("/")
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '')
 SUPABASE_JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 SUPABASE_ISSUER = f"{SUPABASE_URL}/auth/v1"
 SUPABASE_AUDIENCE = "authenticated"
 
 _jwks_client = PyJWKClient(SUPABASE_JWKS_URL)
 
-client = AsyncIOMotorClient(MONGO_URL, serverSelectionTimeoutMS=2000)
-db = client[DB_NAME]
+class SupabaseQuery:
+    def __init__(self, table, filters, projection=None):
+        self.table = table
+        self.filters = filters
+        self.projection = projection
+        self.order = None
+
+    def sort(self, field, direction):
+        self.order = (field, direction)
+        return self
+
+    async def to_list(self, limit):
+        params = self.table.params(self.filters, self.projection)
+        params["limit"] = str(limit)
+        if self.order:
+            field, direction = self.order
+            params["order"] = f"{field}.{'desc' if direction == -1 else 'asc'}"
+        return await self.table.request("GET", params=params)
+
+
+class SupabaseTable:
+    def __init__(self, name):
+        self.name = name
+
+    @property
+    def url(self):
+        return f"{SUPABASE_URL}/rest/v1/{self.name}"
+
+    @property
+    def headers(self):
+        if not SUPABASE_SERVICE_ROLE_KEY:
+            raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY is required")
+        return {
+            "apikey": SUPABASE_SERVICE_ROLE_KEY,
+            "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+            "Content-Type": "application/json",
+        }
+
+    def params(self, filters, projection=None):
+        params = {"select": "*"}
+        for key, value in filters.items():
+            if key.startswith("_"):
+                continue
+            if value is None:
+                params[key] = "is.null"
+            elif isinstance(value, bool):
+                params[key] = f"eq.{str(value).lower()}"
+            else:
+                params[key] = f"eq.{value}"
+        return params
+
+    async def request(self, method, params=None, json_body=None, prefer=None):
+        headers = self.headers
+        if prefer:
+            headers["Prefer"] = prefer
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.request(method, self.url, headers=headers, params=params, json=json_body)
+        if response.status_code >= 400:
+            logger.error("Supabase %s %s failed: %s", method, self.name, response.text)
+            raise HTTPException(status_code=502, detail="Supabase database request failed")
+        if not response.content:
+            return []
+        return response.json()
+
+    async def find_one(self, filters, projection=None):
+        params = self.params(filters, projection)
+        params["limit"] = "1"
+        rows = await self.request("GET", params=params)
+        return rows[0] if rows else None
+
+    def find(self, filters, projection=None):
+        return SupabaseQuery(self, filters, projection)
+
+    async def insert_one(self, document):
+        payload = {k: v for k, v in document.items() if k != "_id"}
+        await self.request("POST", json_body=payload, prefer="return=minimal")
+        return SimpleNamespace(inserted_id=payload.get("id"))
+
+    async def update_one(self, filters, update):
+        rows = await self.request(
+            "PATCH",
+            params=self.params(filters),
+            json_body=update.get("$set", update),
+            prefer="return=representation",
+        )
+        return SimpleNamespace(matched_count=len(rows), modified_count=len(rows))
+
+    async def delete_one(self, filters):
+        rows = await self.request("DELETE", params=self.params(filters), prefer="return=representation")
+        return SimpleNamespace(deleted_count=len(rows))
+
+    async def delete_many(self, filters):
+        rows = await self.request("DELETE", params=self.params(filters), prefer="return=representation")
+        return SimpleNamespace(deleted_count=len(rows))
+
+
+class SupabaseDatabase:
+    users = SupabaseTable("inspectra_users")
+    inspections = SupabaseTable("inspectra_inspections")
+    photos = SupabaseTable("inspectra_photos")
+    chat_sessions = SupabaseTable("inspectra_chat_sessions")
+    chat_messages = SupabaseTable("inspectra_chat_messages")
+
+
+db = SupabaseDatabase()
 
 app = FastAPI(title="Inspectra API")
 api_router = APIRouter(prefix="/api")
@@ -216,7 +319,7 @@ async def me(user: dict = Depends(get_current_user)):
 
 @api_router.post("/auth/bootstrap")
 async def bootstrap(user: dict = Depends(get_current_user)):
-    """Called by the frontend after a Supabase login/signup to ensure the Mongo
+    """Called by the frontend after a Supabase login/signup to ensure the Postgres
     user record exists and is linked to the Supabase user id. get_current_user
     already performs the link/create; this endpoint just returns the result."""
     return {
@@ -257,14 +360,12 @@ async def list_inspections(user: dict = Depends(get_current_user)):
 
 @api_router.get("/inspections/stats")
 async def inspection_stats(user: dict = Depends(get_current_user)):
-    pipeline = [
-        {"$match": {"user_id": user["id"]}},
-        {"$group": {"_id": "$status", "count": {"$sum": 1}}},
-    ]
     counts = {"Draft": 0, "In Progress": 0, "Completed": 0}
-    async for row in db.inspections.aggregate(pipeline):
-        if row["_id"] in counts:
-            counts[row["_id"]] = row["count"]
+    items = await db.inspections.find({"user_id": user["id"]}).to_list(500)
+    for item in items:
+        status = item.get("status")
+        if status in counts:
+            counts[status] += 1
     total = counts["Draft"] + counts["In Progress"] + counts["Completed"]
     return {"total": total, **counts}
 
@@ -792,23 +893,10 @@ async def seed_sample_inspection(user_id: str, inspector_name: str):
 @app.on_event("startup")
 async def startup():
     try:
-        await db.users.create_index("email", unique=True)
-        await db.users.create_index("supabase_user_id", sparse=True)
-        await db.inspections.create_index([("user_id", 1), ("updated_at", -1)])
-        await db.photos.create_index([("user_id", 1), ("id", 1)])
-        await db.chat_sessions.create_index([("user_id", 1), ("updated_at", -1)])
-        await db.chat_messages.create_index([("session_id", 1), ("created_at", 1)])
-    except Exception as e:
-        logger.warning(f"MongoDB unavailable at startup: {e}")
-    try:
         init_storage()
         logger.info(f"Local object storage initialized at {STORAGE_DIR}")
     except Exception as e:
         logger.error(f"Storage init failed: {e}")
-
-@app.on_event("shutdown")
-async def shutdown():
-    client.close()
 
 # --------------------------
 # CORS + include router
@@ -822,6 +910,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@api_router.get("/")
+@app.get("/api/")
 async def root():
     return {"service": "inspectra", "ok": True}

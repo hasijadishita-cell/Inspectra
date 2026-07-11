@@ -4,7 +4,7 @@
 Build a full-stack responsive web application called Inspectra, an AI-assisted property inspection platform for property managers, real estate agents, landlords, and professional inspectors. The purpose is to help inspectors complete property condition reports faster by organising properties, rooms, photos, notes, and AI-generated findings.
 
 ## Architecture
-- **Backend**: FastAPI (`/app/backend/server.py`) + MongoDB (motor) — routes under `/api`
+- **Backend**: FastAPI (`/app/backend/server.py`) + Supabase Postgres — routes under `/api`
 - **Frontend**: React 19 + React Router 7 + Tailwind + Shadcn UI
 - **Auth**: Supabase Auth (email/password and Google OAuth); Supabase access tokens authorize backend API requests
 - **Photo storage**: Emergent Object Storage (`EMERGENT_LLM_KEY`), path `inspectra/uploads/{user_id}/{uuid}.{ext}`; served via `/api/photos/{id}?auth=<token>` (query-param auth required for `<img src>`)

@@ -50,7 +50,7 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  // Whenever we have a Supabase session, bootstrap the Mongo user record.
+  // Whenever we have a Supabase session, bootstrap the application user record.
   useEffect(() => {
     if (session === null) return; // initial load
     if (!session) return; // signed out (already handled)

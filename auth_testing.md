@@ -3,7 +3,7 @@
 ## Required configuration
 
 - Frontend: `REACT_APP_SUPABASE_URL`, `REACT_APP_SUPABASE_ANON_KEY`, and `REACT_APP_BACKEND_URL`
-- Backend: matching `SUPABASE_URL`, plus the existing MongoDB configuration
+- Backend: matching `SUPABASE_URL` and a server-only `SUPABASE_SERVICE_ROLE_KEY`
 - Supabase URL configuration: allow the deployed and local origins, including `/auth/callback` and `/reset-password`
 - Supabase Google provider: enabled with valid Google OAuth credentials
 

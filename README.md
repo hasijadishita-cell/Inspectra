@@ -2,8 +2,9 @@
 
 ## Local backend
 
-The backend uses MongoDB, Supabase Auth, local filesystem photo storage, and
-local AI stubs. It does not require private Emergent packages or services.
+The backend uses Supabase Auth and Postgres, local filesystem photo storage,
+and local AI stubs. It does not require MongoDB, private Emergent packages, or
+private services.
 
 ```bash
 cd backend
@@ -15,8 +16,8 @@ cp .env.example .env
 uvicorn server:app --reload --host 127.0.0.1 --port 8000
 ```
 
-MongoDB defaults to `mongodb://localhost:27017`. The API process still starts
-when MongoDB is unavailable, but database-backed endpoints require it. Set
-`SUPABASE_URL` to the URL of the Supabase project used by the frontend before
-testing authenticated endpoints. Uploaded photos are stored under
-`backend/local_storage` by default.
+Apply `supabase/migrations/20260711000000_inspectra_postgres.sql` to the local or
+hosted Supabase project, then set `SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY` in `backend/.env`. Never expose the service-role key
+to the frontend. Uploaded photos are stored under `backend/local_storage` by
+default.
